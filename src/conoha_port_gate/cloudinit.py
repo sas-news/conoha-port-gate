@@ -41,7 +41,7 @@ def render_server_toml(cfg: Config, profile: Profile) -> str:
 
 def _systemd_unit() -> str:
     return """[Unit]
-Description=rathole server (portgate ephemeral)
+Description=rathole server (conoha-port-gate ephemeral)
 After=network-online.target
 Wants=network-online.target
 

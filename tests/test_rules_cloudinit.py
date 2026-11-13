@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import textwrap
 
-from portgate.cloudinit import encode_user_data, render_user_data
-from portgate.config import load_config
-from portgate.rules import build_ingress_rules
+from conoha_port_gate.cloudinit import encode_user_data, render_user_data
+from conoha_port_gate.config import load_config
+from conoha_port_gate.rules import build_ingress_rules
 
 
 def make_config(tmp_path, monkeypatch):

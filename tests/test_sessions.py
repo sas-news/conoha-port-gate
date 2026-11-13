@@ -6,10 +6,10 @@ import time
 
 import pytest
 
-from portgate.cloudflare import CloudflareDNS
-from portgate.config import load_config
-from portgate.sessions import SessionManager
-from portgate.store import Store
+from conoha_port_gate.cloudflare import CloudflareDNS
+from conoha_port_gate.config import load_config
+from conoha_port_gate.sessions import SessionManager
+from conoha_port_gate.store import Store
 
 CONFIG = """
 conoha:

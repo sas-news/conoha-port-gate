@@ -1,0 +1,22 @@
+[Unit]
+Description=ConoHa Port Gate control plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=conohagate
+Group=conohagate
+WorkingDirectory=/opt/conoha-port-gate
+EnvironmentFile=/etc/conoha-port-gate/env
+ExecStart=/opt/conoha-port-gate/.venv/bin/conoha-port-gate --config /etc/conoha-port-gate/config.yaml serve --db /var/lib/conoha-port-gate/conoha-port-gate.db
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/conoha-port-gate
+
+[Install]
+WantedBy=multi-user.target

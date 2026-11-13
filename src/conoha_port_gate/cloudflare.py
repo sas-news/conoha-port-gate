@@ -90,7 +90,7 @@ class CloudflareDNS:
         created = await self._request(
             "POST",
             f"/zones/{zone}/dns_records",
-            json=self._payload(self.cfg.placeholder_ip, "portgate:init"),
+            json=self._payload(self.cfg.placeholder_ip, "conoha-port-gate:init"),
         )
         self._record_id = created["result"]["id"]
         return self._record_id
@@ -122,7 +122,7 @@ class CloudflareDNS:
                     continue
                 raise
 
-    async def point_to_placeholder(self, comment: str = "portgate:closed") -> None:
+    async def point_to_placeholder(self, comment: str = "conoha-port-gate:closed") -> None:
         await self.set_ip(self.cfg.placeholder_ip, comment)
 
     async def current_ip(self) -> str | None:

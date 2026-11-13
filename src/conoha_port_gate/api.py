@@ -23,7 +23,7 @@ from .sessions import (
 )
 from .store import Store
 
-log = logging.getLogger("portgate.api")
+log = logging.getLogger("conoha_port_gate.api")
 
 
 class OpenRequest(BaseModel):
@@ -36,7 +36,7 @@ class ExtendRequest(BaseModel):
     extend_minutes: int
 
 
-def create_app(cfg: Config, db_path: str | Path = "portgate.db") -> FastAPI:
+def create_app(cfg: Config, db_path: str | Path = "conoha_port_gate.db") -> FastAPI:
     store = Store(db_path)
     conoha = ConoHaClient(cfg.conoha)
     dns = CloudflareDNS(cfg.cloudflare)

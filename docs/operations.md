@@ -2,7 +2,7 @@
 
 ## 1. 前提
 
-- 常時起動のサーバー（自宅サーバー可）で `portgate serve` を動かす。Python 3.11+。
+- 常時起動のサーバー（自宅サーバー可）で `conoha-port-gate serve` を動かす。Python 3.11+。
 - ConoHa VPS 3.0 のアカウントと API ユーザー。
 - `sasnews.dev` の DNS が Cloudflare で管理されている。
 - 管理ページだけ外部公開する。Cloudflare Tunnel + Access を使う。
@@ -39,45 +39,45 @@
 
 ### 3.3 Tunnel と Access
 
-1. `cloudflared tunnel create portgate` でトンネル作成。
+1. `cloudflared tunnel create conoha-port-gate` でトンネル作成。
 2. [deploy/cloudflared.yml.example](../deploy/cloudflared.yml.example) を `/etc/cloudflared/config.yml` にコピーし、Tunnel ID と credentials を設定。
-3. `cloudflared tunnel route dns portgate my.sasnews.dev`。
+3. `cloudflared tunnel route dns conoha-port-gate my.sasnews.dev`。
 4. Cloudflare Access で `my.sasnews.dev` を保護（自分のメールのみ許可）。
 5. `systemctl enable --now cloudflared`。
 
-`portgate serve` は `127.0.0.1:8787` のみ。Tunnel の ingress はこのアドレスだけを指す。
+`conoha-port-gate serve` は `127.0.0.1:8787` のみ。Tunnel の ingress はこのアドレスだけを指す。
 
 ## 4. インストール
 
 ```bash
-sudo useradd --system --home /opt/portgate --shell /usr/sbin/nologin portgate
-sudo mkdir -p /opt/portgate /etc/portgate /var/lib/portgate
-sudo chown portgate:portgate /var/lib/portgate
-# ソースを /opt/portgate に配置
-cd /opt/portgate
+sudo useradd --system --home /opt/conoha-port-gate --shell /usr/sbin/nologin conohagate
+sudo mkdir -p /opt/conoha-port-gate /etc/conoha-port-gate /var/lib/conoha-port-gate
+sudo chown conohagate:conohagate /var/lib/conoha-port-gate
+# ソースを /opt/conoha-port-gate に配置
+cd /opt/conoha-port-gate
 python3 -m venv .venv
 .venv/bin/pip install -e .
 
-sudo cp config.example.yaml /etc/portgate/config.yaml
-sudo chmod 600 /etc/portgate/config.yaml
-sudo editor /etc/portgate/config.yaml
+sudo cp config.example.yaml /etc/conoha-port-gate/config.yaml
+sudo chmod 600 /etc/conoha-port-gate/config.yaml
+sudo editor /etc/conoha-port-gate/config.yaml
 
-sudo install -m 600 /dev/null /etc/portgate/env
-sudo editor /etc/portgate/env
+sudo install -m 600 /dev/null /etc/conoha-port-gate/env
+sudo editor /etc/conoha-port-gate/env
 # CONOHA_API_PASSWORD=...
 # CLOUDFLARE_API_TOKEN=...
 # RATHOLE_TOKEN=...（32 バイト以上のランダム）
 
-sudo cp deploy/portgate.service /etc/systemd/system/
+sudo cp deploy/conoha-port-gate.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now portgate
-sudo systemctl status portgate
+sudo systemctl enable --now conoha-port-gate
+sudo systemctl status conoha-port-gate
 ```
 
 初回確認:
 
 ```bash
-sudo -u portgate /opt/portgate/.venv/bin/portgate --config /etc/portgate/config.yaml config-check
+sudo -u conohagate /opt/conoha-port-gate/.venv/bin/conoha-port-gate --config /etc/conoha-port-gate/config.yaml config-check
 curl -s http://127.0.0.1:8787/api/health | jq
 ```
 
@@ -86,7 +86,7 @@ curl -s http://127.0.0.1:8787/api/health | jq
 ### 開く
 
 ```bash
-portgate --config config.yaml up mc --ttl 120 --wait
+conoha-port-gate --config config.yaml up mc --ttl 120 --wait
 ```
 
 Discord Bot からは `POST http://127.0.0.1:8787/api/sessions` に `{"profile":"mc","ttl_minutes":120}` を投げ、`GET /api/sessions/{id}` を 3 秒間隔でポーリングする。
@@ -94,15 +94,15 @@ Discord Bot からは `POST http://127.0.0.1:8787/api/sessions` に `{"profile":
 ### 状態
 
 ```bash
-portgate --config config.yaml status
+conoha-port-gate --config config.yaml status
 curl -s http://127.0.0.1:8787/api/sessions | jq
 ```
 
 ### 閉じる
 
 ```bash
-portgate --config config.yaml down          # 全セッション
-portgate --config config.yaml down <id>
+conoha-port-gate --config config.yaml down          # 全セッション
+conoha-port-gate --config config.yaml down <id>
 ```
 
 ### 延長
@@ -115,7 +115,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions/<id>/heartbeat \
 ### 強制回収
 
 ```bash
-portgate --config config.yaml reap
+conoha-port-gate --config config.yaml reap
 ```
 
 ### 管理ページ
@@ -126,25 +126,25 @@ portgate --config config.yaml reap
 
 | 症状 | 確認 | 対処 |
 |---|---|---|
-| `config-check` で環境変数エラー | `env` の secret 名 | `/etc/portgate/env` を修正 |
+| `config-check` で環境変数エラー | `env` の secret 名 | `/etc/conoha-port-gate/env` を修正 |
 | セッションが `failed` | `systemctl status` とログ | `error` を確認。ConoHa のクォータ/API 制限を疑う |
-| 起動するが接続できない | SG 一覧、ufw、rathole | `portgate cloud-init` の出力と ConoHa コンソールを比較 |
+| 起動するが接続できない | SG 一覧、ufw、rathole | `conoha-port-gate cloud-init` の出力と ConoHa コンソールを比較 |
 | DNS が古い IP | `dig server.sasnews.dev` | TTL 60 秒待つ。管理ページの IP へ直結 |
-| 孤児が残る | `portgate status` / ConoHa コンソール | `reap`。改善しなければログ |
+| 孤児が残る | `conoha-port-gate status` / ConoHa コンソール | `reap`。改善しなければログ |
 | 管理ページが見えない | `systemctl status cloudflared`、Access | Tunnel と ingress を確認 |
 | 課金が止まらない | ConoHa の VPS/ボリューム一覧 | サーバー・ボリューム・SG を手動削除 |
 
 ログ:
 
 ```bash
-journalctl -u portgate -f
+journalctl -u conoha-port-gate -f
 journalctl -u cloudflared -f
 ```
 
 DB:
 
 ```bash
-sqlite3 /var/lib/portgate/portgate.db 'select id,profile,state,step,error from sessions order by created_at desc limit 20;'
+sqlite3 /var/lib/conoha-port-gate/conoha-port-gate.db 'select id,profile,state,step,error from sessions order by created_at desc limit 20;'
 ```
 
 ## 7. 初回に確認する項目

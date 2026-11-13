@@ -1,62 +1,50 @@
-# portgate
+# conoha-port-gate
 
-ConoHa VPS を「使うときだけ作って、終わったら消す」ポートゲート。
+ConoHa VPS を必要なときだけ作り、指定したポートだけを開けて、終わったら削除するツール。
 
-自宅サーバーのサービスを、必要なときだけ ConoHa VPS 経由で公開する。VPS はセッションごとに作り直し、終了時にサーバー・ボリューム・セキュリティグループ・DNS をすべて削除する。ConoHa は停止中も課金されるため、待機費を 0 円にするには削除が必要になる。
+- VPS はセッションごとに作成し、終了時にサーバー・ボリューム・セキュリティグループ・DNS を削除
+- ポートはセッション専用のセキュリティグループで、プロファイルに書いた分だけ開放
+- `server.sasnews.dev` の A レコード 1 本を更新し、`mc.sasnews.dev` などは静的 CNAME で解決
+- 制御プロセスは `127.0.0.1` のみ。管理ページは Cloudflare Tunnel + Access で公開できる
 
-- 待機中: ConoHa 上に課金対象を残さない（0 円/月）
-- 利用中: 1.3〜1.9 円/時（1 時間未満も 1 時間課金）
-- ポート: セッション専用のセキュリティグループで、プロファイルに書いた分だけ開ける
-- 名前: `server.sasnews.dev` の A レコード 1 本を更新。`mc.sasnews.dev` などは静的 CNAME
-- 制御: 常時起動サーバー上の Python プロセス。`127.0.0.1` のみ。管理ページだけ Cloudflare Tunnel + Access
+## 必要なもの
 
-## なぜ Worker ではなくサーバー常駐か
+- Python 3.11+
+- ConoHa VPS 3.0 の API ユーザー
+- Cloudflare の DNS 編集トークン
+- 常時起動のサーバー（自宅サーバー可）
 
-VPS 作成は 60〜120 秒かかる。Worker だと無料枠の CPU/Cron 制約と Durable Object の状態管理が必要になる。Discord Bot と同じサーバーに Python プロセスを置けば、Bot は `http://127.0.0.1:8787` を叩くだけでよく、状態は SQLite に置ける。管理ページだけ Cloudflare Tunnel で外に出し、Access で保護する。自宅のポート開放は不要。
-
-## 構成
-
-```text
-Discord Bot ──localhost──> portgate serve ──HTTPS──> ConoHa API
-                               │                    Cloudflare DNS API
-                               └── cloudflared tunnel ──> my.sasnews.dev (Access)
-
-利用者 ──TCP/UDP──> 使い捨て VPS (rathole) ──outbound──> 自宅 rathole client
-```
-
-## クイックスタート
-
-必要なもの: Python 3.11+、ConoHa の API ユーザー、Cloudflare の DNS 編集トークン。
+## インストール
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e .
 cp config.example.yaml config.yaml
-# config.yaml を編集し、環境変数を設定
+```
+
+## 使い方
+
+```bash
 export CONOHA_API_PASSWORD='...'
 export CLOUDFLARE_API_TOKEN='...'
 export RATHOLE_TOKEN="$(openssl rand -hex 32)"
 
-.venv/bin/portgate --config config.yaml config-check
-.venv/bin/portgate --config config.yaml serve
+.venv/bin/conoha-port-gate --config config.yaml config-check
+.venv/bin/conoha-port-gate --config config.yaml serve
 ```
 
-管理ページは `http://127.0.0.1:8787/`。外部公開する場合だけ Cloudflare Tunnel を `my.sasnews.dev` に向け、Access を設定する（[deploy/cloudflared.yml.example](deploy/cloudflared.yml.example)）。
+管理ページ: `http://127.0.0.1:8787/`
 
-## コマンド
+```bash
+conoha-port-gate --config config.yaml up mc --ttl 120 --wait
+conoha-port-gate --config config.yaml status
+conoha-port-gate --config config.yaml down
+conoha-port-gate --config config.yaml reap
+```
 
-| コマンド | 内容 |
-|---|---|
-| `portgate config-check` | 設定の検証 |
-| `portgate serve` | API + 管理ページを起動（既定 127.0.0.1:8787） |
-| `portgate up PROFILE --ttl 120 --wait` | セッション開始（`--wait` で完了まで待つ） |
-| `portgate down [ID]` | 終了（ID 省略で全セッション） |
-| `portgate status [--json]` | 状態・残り時間・概算コスト |
-| `portgate reap` | 期限切れ・孤児リソースの削除 |
-| `portgate cloud-init PROFILE` | cloud-init の生成結果を表示（デバッグ用） |
-| `portgate client-config PROFILE` | 自宅側 rathole クライアント設定を表示 |
+## API
 
-## HTTP API（localhost）
+`127.0.0.1:8787` で待ち受ける。認証は付けていないので、外部公開は管理ページの Cloudflare Tunnel のみにする。
 
 | メソッド | パス | 用途 |
 |---|---|---|
@@ -68,27 +56,36 @@ export RATHOLE_TOKEN="$(openssl rand -hex 32)"
 | `POST` | `/api/reap` | 孤児削除 |
 | `GET` | `/api/health` | ヘルス |
 
-認証は付けていない。`127.0.0.1` バインドが前提で、外部からは Cloudflare Tunnel 経由の管理ページだけ。Bot は localhost から呼ぶ。
+Discord Bot などからは localhost API を直接呼ぶ。
 
-## セキュリティの既定値
+## 設定
+
+`config.example.yaml` を参照。主な項目:
+
+- `conoha`: リージョン、テナント ID、API ユーザー、フレーバー、イメージ、ボリューム
+- `cloudflare`: API トークン、ゾーン、正規ホスト名（`server.sasnews.dev`）
+- `rathole`: トークン、制御ポート、配布 URL
+- `server`: バインド（loopback のみ）、ポート、同時セッション数
+- `profiles`: サービス名、プロトコル、公開ポート、転送先、許可 CIDR
+
+## セキュリティ既定値
 
 - セキュリティグループはセッション専用に新規作成し、ingress 0 からプロファイル分だけ追加
 - `protocol: null`（全プロトコル）や 0-65535 の ingress は作らない
-- `0.0.0.0/0` を開けるには設定で `public: true` の明示が必要
+- `0.0.0.0/0` を開けるには `public: true` の明示が必要
 - SSH は既定で無効。有効時も自宅 IP `/32` のみ
-- rathole 制御ポートは自宅 IP `/32` のみ（`relay_public: true` で解除可）
+- rathole 制御ポートは自宅 IP `/32` のみ
 - OS 側も ufw で default deny（SG との二重防御）
-- API 資格情報は環境変数のみ。リポジトリに置かない
+- API 資格情報は環境変数のみ
 
 ## 注意
 
-- ConoHa は**停止しても課金が続く**。課金を止めるには削除が必要。
-- 1 セッションの作成に 60〜120 秒かかる。
-- 束ねモード（A レコード 1 本）は同時 1 セッション。複数同時は `max_sessions` と DNS 設計の変更が必要。
-- ゲームポートを `0.0.0.0/0` に開けると DDoS の標的になり得る。VPS は自宅 IP を隠すが、DDoS を防ぐものではない。
-- 制御プレーンが止まると TTL 回収も止まる。systemd で常駐させ、最悪でも月額上限で頭打ちにする。
+- ConoHa は停止しても課金が続く。課金を止めるには削除が必要
+- 1 セッションの作成に 60〜120 秒かかる
+- A レコード 1 本の束ねモードは同時 1 セッション
+- VPS は自宅 IP を隠すが、DDoS を防ぐものではない
 
 ## ドキュメント
 
-- [docs/design.md](docs/design.md) — 設計（ライフサイクル、DNS、ポート、コスト、障害）
-- [docs/operations.md](docs/operations.md) — セットアップ、運用手順、トラブルシュート、確認事項
+- [docs/design.md](docs/design.md)
+- [docs/operations.md](docs/operations.md)

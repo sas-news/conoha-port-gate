@@ -1,4 +1,4 @@
-# PortGate configuration.
+# ConoHa Port Gate configuration.
 # Secrets are read from environment variables via ${VAR}; never put them here.
 
 conoha:

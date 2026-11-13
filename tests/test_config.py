@@ -4,7 +4,7 @@ import textwrap
 
 import pytest
 
-from portgate.config import ConfigError, load_config
+from conoha_port_gate.config import ConfigError, load_config
 
 BASE = """
 conoha:

@@ -14,7 +14,7 @@
 
 | 決定 | 内容 | 理由 |
 |---|---|---|
-| 制御プレーン | 常時起動サーバー上の Python プロセス（`portgate serve`） | 作成に 60〜120 秒かかる処理を素直に扱える。Worker の無料枠 CPU/Cron/DO 制約を避けられる。Bot と同居でき、状態は SQLite |
+| 制御プレーン | 常時起動サーバー上の Python プロセス（`conoha-port-gate serve`） | 作成に 60〜120 秒かかる処理を素直に扱える。Worker の無料枠 CPU/Cron/DO 制約を避けられる。Bot と同居でき、状態は SQLite |
 | 外部公開 | 管理ページのみ Cloudflare Tunnel + Access | 自宅のポートを開けない。API は localhost のまま |
 | 認証 | アプリ側は付けない（`127.0.0.1` バインド）。管理ページは Access | 「デフォルトで認証必須」を避ける。外部公開面は Tunnel の 1 ホストだけ |
 | DNS | `server.sasnews.dev` の A 1 本だけ動的更新 | 更新点を 1 つに固定。サービス名は静的 CNAME/SRV |
@@ -34,7 +34,7 @@
 flowchart LR
     subgraph HOME["自宅サーバー（常時起動）"]
         BOT["Discord Bot"]
-        PG["portgate serve<br/>127.0.0.1:8787"]
+        PG["conoha-port-gate serve<br/>127.0.0.1:8787"]
         DB[("SQLite")]
         RC["rathole client"]
         SVC["ローカルサービス"]
@@ -186,7 +186,7 @@ ufw を default deny / allow outgoing にし、SG と同じルールを追加。
 |---|---|
 | 作成中に ConoHa エラー | 逆順にロールバックし `failed` |
 | DNS 更新失敗 | 作成を失敗扱いにしてロールバック（課金を残さない）。ログに警告 |
-| 制御プレーン停止 | 既存 VPS は残る。復旧後 `portgate reap` で回収。最悪でも月額上限 |
+| 制御プレーン停止 | 既存 VPS は残る。復旧後 `conoha-port-gate reap` で回収。最悪でも月額上限 |
 | cloud-init 失敗 | ACTIVE でも接続不可。タイムアウトでロールバック（ログ確認） |
 | Tunnel/Access 障害 | 管理ページは見えないが、Bot の localhost API は動く |
 | 孤児ボリューム/SG | 5 分ごとの掃除で削除 |

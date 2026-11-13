@@ -19,7 +19,7 @@ from .config import Config, Profile
 from .rules import build_ingress_rules
 from .store import Store
 
-log = logging.getLogger("portgate.sessions")
+log = logging.getLogger("conoha_port_gate.sessions")
 
 ACTIVE_STATES = ("queued", "provisioning", "active", "closing")
 
@@ -246,7 +246,7 @@ class SessionManager:
             self.store.update(session_id, step="security-group", progress=15)
             sg_name = f"pg-{session_id}-sg"
             sg_id = await self.conoha.create_security_group(
-                sg_name, f"portgate session {session_id}"
+                sg_name, f"conoha-port-gate session {session_id}"
             )
             self.store.update(session_id, sg_id=sg_id)
 
@@ -293,7 +293,7 @@ class SessionManager:
             self.store.update(session_id, step="boot", progress=65)
             _server, ip = await self.conoha.wait_server_active(server_id)
             self.store.update(session_id, ip=ip, step="dns", progress=85)
-            await self.dns.set_ip(ip, f"portgate:{session_id}")
+            await self.dns.set_ip(ip, f"conoha-port-gate:{session_id}")
             self.store.update(
                 session_id,
                 state="active",

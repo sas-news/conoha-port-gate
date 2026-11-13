@@ -34,7 +34,7 @@ def _request(
             resp = client.request(method, url, json=json_body)
     except httpx.HTTPError as exc:
         raise SystemExit(
-            f"PortGate API に接続できません ({url})。`portgate serve` を起動してください: {exc}"
+            f"PortGate API に接続できません ({url})。`conoha-port-gate serve` を起動してください: {exc}"
         ) from exc
     if resp.status_code >= 400:
         try:
@@ -91,7 +91,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         if session["state"] in ("failed", "closed"):
             _print_session(session)
             return 1
-    print("タイムアウト。`portgate status` で確認してください。")
+    print("タイムアウト。`conoha-port-gate status` で確認してください。")
     return 1
 
 
@@ -197,12 +197,12 @@ def cmd_init_db(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="portgate", description="On-demand ConoHa relay")
+    parser = argparse.ArgumentParser(prog="conoha-port-gate", description="On-demand ConoHa relay")
     parser.add_argument("--config", default="config.yaml", help="config file")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("serve", help="start API and admin page")
-    p.add_argument("--db", default="portgate.db")
+    p.add_argument("--db", default="conoha_port_gate.db")
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("up", help="open a session")
@@ -237,7 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_client_config)
 
     p = sub.add_parser("init-db", help="initialize sqlite database")
-    p.add_argument("--db", default="portgate.db")
+    p.add_argument("--db", default="conoha_port_gate.db")
     p.set_defaults(func=cmd_init_db)
     return parser
 
