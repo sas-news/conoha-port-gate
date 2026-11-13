@@ -7,3 +7,4 @@ config.yaml
 .env
 .pytest_cache/
 .DS_Store
+.uv-cache/

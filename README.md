@@ -7,70 +7,188 @@ ConoHa VPS を必要なときだけ作り、指定したポートだけを開け
 - `server.sasnews.dev` の A レコード 1 本を更新し、`mc.sasnews.dev` などは静的 CNAME で解決
 - 制御プロセスは `127.0.0.1` のみ。管理ページは Cloudflare Tunnel + Access で公開できる
 
-## 必要なもの
+## 前提
 
-- Python 3.11+
-- ConoHa VPS 3.0 の API ユーザー
-- Cloudflare の DNS 編集トークン
+### ConoHa VPS
+
+- ConoHa VPS 3.0 のアカウント
+- API ユーザー（コントロールパネル → API で作成）
+- テナント ID とリージョン（例: `c3j1`）
+- API サブユーザーのロール: `gmo-compute` / `gmo-network` / `gmo-volume`（イメージ参照に `gmo-image`）
+- 使うフレーバー名とイメージ名（例: `1gb`、`Ubuntu 24.04`）
+- ブートボリュームの `volume_type`（分からなければ空で自動選択）
+- SSH で入る場合のみ、登録済みの SSH キーペア名
+
+### Cloudflare
+
+- `sasnews.dev` のゾーンが Cloudflare で管理されている
+- `Zone.DNS:Edit` 権限の API トークン（対象ゾーン限定）
+- DNS レコード:
+
+| 名前 | 型 | 値 | Proxy | TTL |
+|---|---|---|---|---|
+| `server` | A | `192.0.2.1`（初期は閉塞） | DNS only | 60 |
+| `mc` | CNAME | `server.sasnews.dev` | DNS only | 300 |
+| `ssh` | CNAME | `server.sasnews.dev` | DNS only | 300 |
+| `bedrock` | CNAME | `server.sasnews.dev` | DNS only | 300 |
+| `_minecraft._tcp.mc` | SRV | `0 5 25565 server.sasnews.dev.` | — | 60 |
+
+管理ページを外部公開する場合のみ、Cloudflare Tunnel と Access も使う（`my.sasnews.dev`）。
+
+### 自宅側
+
+- Python 3.11+ と [uv](https://docs.astral.sh/uv/)（または venv + pip）
 - 常時起動のサーバー（自宅サーバー可）
+- 公開したいサービス（Minecraft、SSH、Web など）が localhost で待ち受けている
+- rathole クライアントを動かせること
+- 外向きの HTTPS（ConoHa / Cloudflare API）と、VPS の制御ポート 2333/tcp への outbound が通ること
+- 自宅のポート開放は不要（CGNAT でも可）
+
+### ネットワーク
+
+- 自宅のグローバル IPv4 は起動時に自動検出する。固定したい場合は `defaults.home_ip` に設定
+- `server.sasnews.dev` は Cloudflare の DNS only。TCP/UDP の任意ポートはプロキシできない
 
 ## インストール
 
+uv を使う場合:
+
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e .
+uv sync --extra dev
 cp config.example.yaml config.yaml
 ```
 
-## 使い方
+venv を使う場合:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+cp config.example.yaml config.yaml
+```
+
+## 初期設定
+
+1. `config.yaml` を編集する。最低限、`conoha`（テナント ID、API ユーザー、フレーバー、イメージ）と `cloudflare`（ゾーン、正規ホスト名）を設定する。
+2. 環境変数を設定する。
 
 ```bash
 export CONOHA_API_PASSWORD='...'
 export CLOUDFLARE_API_TOKEN='...'
 export RATHOLE_TOKEN="$(openssl rand -hex 32)"
-
-.venv/bin/conoha-port-gate --config config.yaml config-check
-.venv/bin/conoha-port-gate --config config.yaml serve
 ```
 
-管理ページ: `http://127.0.0.1:8787/`
+3. 設定を検証する。
 
 ```bash
-conoha-port-gate --config config.yaml up mc --ttl 120 --wait
-conoha-port-gate --config config.yaml status
-conoha-port-gate --config config.yaml down
-conoha-port-gate --config config.yaml reap
+uv run conoha-port-gate --config config.yaml config-check
 ```
 
-## API
+4. Cloudflare に上の DNS レコードを作成する（初回のみ）。
 
-`127.0.0.1:8787` で待ち受ける。認証は付けていないので、外部公開は管理ページの Cloudflare Tunnel のみにする。
+5. 自宅側の rathole クライアント設定を生成する。
 
-| メソッド | パス | 用途 |
-|---|---|---|
-| `POST` | `/api/sessions` | 開始（202、`Idempotency-Key` 任意） |
-| `GET` | `/api/sessions` | 一覧 |
-| `GET` | `/api/sessions/{id}` | 状態・進捗 |
-| `POST` | `/api/sessions/{id}/heartbeat` | TTL 延長 |
-| `DELETE` | `/api/sessions/{id}` | 終了（202） |
-| `POST` | `/api/reap` | 孤児削除 |
-| `GET` | `/api/health` | ヘルス |
+```bash
+uv run conoha-port-gate --config config.yaml client-config mc > client.toml
+```
 
-Discord Bot などからは localhost API を直接呼ぶ。
+`client.toml` を `/etc/rathole/client.toml` に置き、rathole クライアントを systemd などで常駐させる。サーバー側はセッション作成時に自動で配備される。
 
-## 設定
+6. 制御プロセスを起動する。
 
-`config.example.yaml` を参照。主な項目:
+```bash
+uv run conoha-port-gate --config config.yaml serve
+```
 
-- `conoha`: リージョン、テナント ID、API ユーザー、フレーバー、イメージ、ボリューム
-- `cloudflare`: API トークン、ゾーン、正規ホスト名（`server.sasnews.dev`）
-- `rathole`: トークン、制御ポート、配布 URL
-- `server`: バインド（loopback のみ）、ポート、同時セッション数
-- `profiles`: サービス名、プロトコル、公開ポート、転送先、許可 CIDR
+管理ページは `http://127.0.0.1:8787/`。外部公開する場合は Cloudflare Tunnel を `my.sasnews.dev` に向け、Access を設定する（[deploy/cloudflared.yml.example](deploy/cloudflared.yml.example)）。
+
+## 使い方
+
+### セッションを開く
+
+```bash
+uv run conoha-port-gate --config config.yaml up mc --ttl 120 --wait
+```
+
+`--wait` を付けると `active` になるまで待つ（通常 60〜120 秒）。完了すると接続先と IP が表示される。
+
+### 状態を見る
+
+```bash
+uv run conoha-port-gate --config config.yaml status
+```
+
+管理ページでも残り時間・概算コスト・IP を確認できる。
+
+### 接続する
+
+```bash
+dig +short mc.sasnews.dev
+mc.sasnews.dev:25565
+```
+
+DNS は TTL 60 秒。開始直後は反映待ちか、表示された IP へ直接接続する。
+
+### 閉じる
+
+```bash
+uv run conoha-port-gate --config config.yaml down
+```
+
+サーバー・ボリューム・SG・DNS が削除される。TTL を過ぎた場合も 30 秒ごとのリーパーが自動で削除する。
+
+### 期限を延ばす
+
+```bash
+curl -sS -X POST http://127.0.0.1:8787/api/sessions/<id>/heartbeat \
+  -H 'content-type: application/json' -d '{"extend_minutes":60}' | jq
+```
+
+### 孤児を回収する
+
+```bash
+uv run conoha-port-gate --config config.yaml reap
+```
+
+### Discord Bot から呼ぶ
+
+`127.0.0.1:8787` の HTTP API を直接叩く。
+
+```bash
+curl -sS -X POST http://127.0.0.1:8787/api/sessions \
+  -H 'content-type: application/json' \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"profile":"mc","ttl_minutes":120}' | jq
+```
+
+`202` とセッション ID が返る。`GET /api/sessions/{id}` を 3 秒間隔でポーリングし、`state=active` になったら接続先を表示する。認証は付けていないので、`127.0.0.1` バインドのまま使う。
+
+## コマンド
+
+| コマンド | 内容 |
+|---|---|
+| `conoha-port-gate config-check` | 設定の検証 |
+| `conoha-port-gate serve` | API + 管理ページ（既定 127.0.0.1:8787） |
+| `conoha-port-gate up PROFILE --ttl 120 --wait` | セッション開始 |
+| `conoha-port-gate down [ID]` | 終了（ID 省略で全セッション） |
+| `conoha-port-gate status [--json]` | 状態・残り時間・概算コスト |
+| `conoha-port-gate reap` | 期限切れ・孤児リソースの削除 |
+| `conoha-port-gate cloud-init PROFILE` | cloud-init の生成結果を表示 |
+| `conoha-port-gate client-config PROFILE` | 自宅側 rathole 設定を表示 |
+| `conoha-port-gate init-db` | SQLite の初期化 |
+
+## 設定の要点
+
+- `conoha.volume_size_gb`: 512MB プランは 30、それ以外は 100/200/500
+- `conoha.key_name`: SSH を使う場合のみ。空なら SSH は開かない
+- `server.bind`: loopback のみ。外部公開は Tunnel 経由の管理ページだけ
+- `server.max_sessions`: 同時セッション数。A レコード 1 本の束ねモードは 1 を推奨
+- `defaults.home_ip`: 空なら起動時に `api.ipify.org` で検出
+- `defaults.relay_public`: rathole 制御ポートを全公開する場合のみ true
+- `profiles.*.services[].public`: `0.0.0.0/0` を開ける場合に必須
 
 ## セキュリティ既定値
 
-- セキュリティグループはセッション専用に新規作成し、ingress 0 からプロファイル分だけ追加
+- SG はセッション専用に新規作成し、ingress 0 からプロファイル分だけ追加
 - `protocol: null`（全プロトコル）や 0-65535 の ingress は作らない
 - `0.0.0.0/0` を開けるには `public: true` の明示が必要
 - SSH は既定で無効。有効時も自宅 IP `/32` のみ
@@ -82,7 +200,7 @@ Discord Bot などからは localhost API を直接呼ぶ。
 
 - ConoHa は停止しても課金が続く。課金を止めるには削除が必要
 - 1 セッションの作成に 60〜120 秒かかる
-- A レコード 1 本の束ねモードは同時 1 セッション
+- 束ねモードは同時 1 セッション
 - VPS は自宅 IP を隠すが、DDoS を防ぐものではない
 
 ## ドキュメント

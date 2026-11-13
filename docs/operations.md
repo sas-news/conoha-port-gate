@@ -3,6 +3,7 @@
 ## 1. 前提
 
 - 常時起動のサーバー（自宅サーバー可）で `conoha-port-gate serve` を動かす。Python 3.11+。
+- `uv`（推奨）または venv + pip。
 - ConoHa VPS 3.0 のアカウントと API ユーザー。
 - `sasnews.dev` の DNS が Cloudflare で管理されている。
 - 管理ページだけ外部公開する。Cloudflare Tunnel + Access を使う。
@@ -55,8 +56,7 @@ sudo mkdir -p /opt/conoha-port-gate /etc/conoha-port-gate /var/lib/conoha-port-g
 sudo chown conohagate:conohagate /var/lib/conoha-port-gate
 # ソースを /opt/conoha-port-gate に配置
 cd /opt/conoha-port-gate
-python3 -m venv .venv
-.venv/bin/pip install -e .
+uv sync --frozen
 
 sudo cp config.example.yaml /etc/conoha-port-gate/config.yaml
 sudo chmod 600 /etc/conoha-port-gate/config.yaml
