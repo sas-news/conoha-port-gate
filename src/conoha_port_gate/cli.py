@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -16,6 +18,19 @@ from .config import Config, ConfigError, load_config
 from .rules import build_ingress_rules
 from .sessions import SessionError
 from .store import Store
+
+
+def _resolve_config(value: str | None) -> Path:
+    """Resolve config path from --config, env, or common locations."""
+    if value:
+        return Path(value).expanduser()
+    env = os.environ.get("CONOHA_PORT_GATE_CONFIG")
+    if env:
+        return Path(env).expanduser()
+    for candidate in (Path("config.yaml"), Path("/etc/conoha-port-gate/config.yaml")):
+        if candidate.exists():
+            return candidate
+    return Path("config.yaml")
 
 
 def _base_url(cfg: Config) -> str:
@@ -197,15 +212,21 @@ def cmd_init_db(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="conoha-port-gate", description="On-demand ConoHa relay")
-    parser.add_argument("--config", default="config.yaml", help="config file")
+    parser = argparse.ArgumentParser(prog="cpg", description="On-demand ConoHa relay")
+    parser.add_argument(
+        "--config",
+        default=None,
+        help="config file (default: $CONOHA_PORT_GATE_CONFIG, ./config.yaml, /etc/conoha-port-gate/config.yaml)",
+    )
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--config", default=argparse.SUPPRESS, help="config file")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("serve", help="start API and admin page")
+    p = sub.add_parser("serve", help="start API and admin page", parents=[common])
     p.add_argument("--db", default="conoha_port_gate.db")
     p.set_defaults(func=cmd_serve)
 
-    p = sub.add_parser("up", help="open a session")
+    p = sub.add_parser("up", parents=[common], help="open a session")
     p.add_argument("profile")
     p.add_argument("--ttl", type=int, default=0, help="minutes")
     p.add_argument("--wait", action="store_true")
@@ -213,30 +234,30 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_up)
 
-    p = sub.add_parser("down", help="close session(s)")
+    p = sub.add_parser("down", parents=[common], help="close session(s)")
     p.add_argument("id", nargs="?")
     p.set_defaults(func=cmd_down)
 
-    p = sub.add_parser("status", help="show sessions")
+    p = sub.add_parser("status", parents=[common], help="show sessions")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_status)
 
-    p = sub.add_parser("reap", help="delete expired/orphan resources")
+    p = sub.add_parser("reap", parents=[common], help="delete expired/orphan resources")
     p.set_defaults(func=cmd_reap)
 
-    p = sub.add_parser("config-check", help="validate config")
+    p = sub.add_parser("config-check", parents=[common], help="validate config")
     p.set_defaults(func=cmd_config_check)
 
-    p = sub.add_parser("cloud-init", help="render cloud-init for a profile")
+    p = sub.add_parser("cloud-init", parents=[common], help="render cloud-init for a profile")
     p.add_argument("profile")
     p.add_argument("--home-ip")
     p.set_defaults(func=cmd_cloud_init)
 
-    p = sub.add_parser("client-config", help="render rathole client config")
+    p = sub.add_parser("client-config", parents=[common], help="render rathole client config")
     p.add_argument("profile")
     p.set_defaults(func=cmd_client_config)
 
-    p = sub.add_parser("init-db", help="initialize sqlite database")
+    p = sub.add_parser("init-db", parents=[common], help="initialize sqlite database")
     p.add_argument("--db", default="conoha_port_gate.db")
     p.set_defaults(func=cmd_init_db)
     return parser
@@ -245,6 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    args.config = _resolve_config(getattr(args, "config", None))
     try:
         return int(args.func(args))
     except (ConfigError, SessionError, ValueError) as exc:

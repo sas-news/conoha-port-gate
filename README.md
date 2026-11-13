@@ -80,7 +80,7 @@ export RATHOLE_TOKEN="$(openssl rand -hex 32)"
 3. 設定を検証する。
 
 ```bash
-uv run conoha-port-gate --config config.yaml config-check
+uv run cpg config-check
 ```
 
 4. Cloudflare に上の DNS レコードを作成する（初回のみ）。
@@ -88,7 +88,7 @@ uv run conoha-port-gate --config config.yaml config-check
 5. 自宅側の rathole クライアント設定を生成する。
 
 ```bash
-uv run conoha-port-gate --config config.yaml client-config mc > client.toml
+uv run cpg client-config mc > client.toml
 ```
 
 `client.toml` を `/etc/rathole/client.toml` に置き、rathole クライアントを systemd などで常駐させる。サーバー側はセッション作成時に自動で配備される。
@@ -96,7 +96,7 @@ uv run conoha-port-gate --config config.yaml client-config mc > client.toml
 6. 制御プロセスを起動する。
 
 ```bash
-uv run conoha-port-gate --config config.yaml serve
+uv run cpg serve
 ```
 
 管理ページは `http://127.0.0.1:8787/`。外部公開する場合は Cloudflare Tunnel を `my.sasnews.dev` に向け、Access を設定する（[deploy/cloudflared.yml.example](deploy/cloudflared.yml.example)）。
@@ -106,7 +106,7 @@ uv run conoha-port-gate --config config.yaml serve
 ### セッションを開く
 
 ```bash
-uv run conoha-port-gate --config config.yaml up mc --ttl 120 --wait
+uv run cpg up mc --ttl 120 --wait
 ```
 
 `--wait` を付けると `active` になるまで待つ（通常 60〜120 秒）。完了すると接続先と IP が表示される。
@@ -114,7 +114,7 @@ uv run conoha-port-gate --config config.yaml up mc --ttl 120 --wait
 ### 状態を見る
 
 ```bash
-uv run conoha-port-gate --config config.yaml status
+uv run cpg status
 ```
 
 管理ページでも残り時間・概算コスト・IP を確認できる。
@@ -131,7 +131,7 @@ DNS は TTL 60 秒。開始直後は反映待ちか、表示された IP へ直�
 ### 閉じる
 
 ```bash
-uv run conoha-port-gate --config config.yaml down
+uv run cpg down
 ```
 
 サーバー・ボリューム・SG・DNS が削除される。TTL を過ぎた場合も 30 秒ごとのリーパーが自動で削除する。
@@ -146,7 +146,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions/<id>/heartbeat \
 ### 孤児を回収する
 
 ```bash
-uv run conoha-port-gate --config config.yaml reap
+uv run cpg reap
 ```
 
 ### Discord Bot から呼ぶ
@@ -164,17 +164,20 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 
 ## コマンド
 
+`cpg` は `conoha-port-gate` の短縮エイリアス。どちらでも同じように動く。
+`--config` は省略可能（`$CONOHA_PORT_GATE_CONFIG` → `./config.yaml` → `/etc/conoha-port-gate/config.yaml` の順で探す）。
+
 | コマンド | 内容 |
 |---|---|
-| `conoha-port-gate config-check` | 設定の検証 |
-| `conoha-port-gate serve` | API + 管理ページ（既定 127.0.0.1:8787） |
-| `conoha-port-gate up PROFILE --ttl 120 --wait` | セッション開始 |
-| `conoha-port-gate down [ID]` | 終了（ID 省略で全セッション） |
-| `conoha-port-gate status [--json]` | 状態・残り時間・概算コスト |
-| `conoha-port-gate reap` | 期限切れ・孤児リソースの削除 |
-| `conoha-port-gate cloud-init PROFILE` | cloud-init の生成結果を表示 |
-| `conoha-port-gate client-config PROFILE` | 自宅側 rathole 設定を表示 |
-| `conoha-port-gate init-db` | SQLite の初期化 |
+| `cpg config-check` | 設定の検証 |
+| `cpg serve` | API + 管理ページ（既定 127.0.0.1:8787） |
+| `cpg up PROFILE --ttl 120 --wait` | セッション開始 |
+| `cpg down [ID]` | 終了（ID 省略で全セッション） |
+| `cpg status [--json]` | 状態・残り時間・概算コスト |
+| `cpg reap` | 期限切れ・孤児リソースの削除 |
+| `cpg cloud-init PROFILE` | cloud-init の生成結果を表示 |
+| `cpg client-config PROFILE` | 自宅側 rathole 設定を表示 |
+| `cpg init-db` | SQLite の初期化 |
 
 ## 設定の要点
 
@@ -184,6 +187,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 - `server.max_sessions`: 同時セッション数。A レコード 1 本の束ねモードは 1 を推奨
 - `defaults.home_ip`: 空なら起動時に `api.ipify.org` で検出
 - `defaults.relay_public`: rathole 制御ポートを全公開する場合のみ true
+- 設定ファイルの場所: `--config`、`CONOHA_PORT_GATE_CONFIG`、`./config.yaml`、`/etc/conoha-port-gate/config.yaml` の順
 - `profiles.*.services[].public`: `0.0.0.0/0` を開ける場合に必須
 
 ## セキュリティ既定値

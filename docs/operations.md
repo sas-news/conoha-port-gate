@@ -2,7 +2,7 @@
 
 ## 1. 前提
 
-- 常時起動のサーバー（自宅サーバー可）で `conoha-port-gate serve` を動かす。Python 3.11+。
+- 常時起動のサーバー（自宅サーバー可）で `cpg serve` を動かす。Python 3.11+。
 - `uv`（推奨）または venv + pip。
 - ConoHa VPS 3.0 のアカウントと API ユーザー。
 - `sasnews.dev` の DNS が Cloudflare で管理されている。
@@ -46,7 +46,7 @@
 4. Cloudflare Access で `my.sasnews.dev` を保護（自分のメールのみ許可）。
 5. `systemctl enable --now cloudflared`。
 
-`conoha-port-gate serve` は `127.0.0.1:8787` のみ。Tunnel の ingress はこのアドレスだけを指す。
+`cpg serve` は `127.0.0.1:8787` のみ。Tunnel の ingress はこのアドレスだけを指す。
 
 ## 4. インストール
 
@@ -86,7 +86,7 @@ curl -s http://127.0.0.1:8787/api/health | jq
 ### 開く
 
 ```bash
-conoha-port-gate --config config.yaml up mc --ttl 120 --wait
+cpg up mc --ttl 120 --wait
 ```
 
 Discord Bot からは `POST http://127.0.0.1:8787/api/sessions` に `{"profile":"mc","ttl_minutes":120}` を投げ、`GET /api/sessions/{id}` を 3 秒間隔でポーリングする。
@@ -94,15 +94,15 @@ Discord Bot からは `POST http://127.0.0.1:8787/api/sessions` に `{"profile":
 ### 状態
 
 ```bash
-conoha-port-gate --config config.yaml status
+cpg status
 curl -s http://127.0.0.1:8787/api/sessions | jq
 ```
 
 ### 閉じる
 
 ```bash
-conoha-port-gate --config config.yaml down          # 全セッション
-conoha-port-gate --config config.yaml down <id>
+cpg down          # 全セッション
+cpg down <id>
 ```
 
 ### 延長
@@ -115,7 +115,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions/<id>/heartbeat \
 ### 強制回収
 
 ```bash
-conoha-port-gate --config config.yaml reap
+cpg reap
 ```
 
 ### 管理ページ
