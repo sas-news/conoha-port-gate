@@ -1,0 +1,70 @@
+# PortGate configuration.
+# Secrets are read from environment variables via ${VAR}; never put them here.
+
+conoha:
+  region: c3j1
+  tenant_id: "TENANT_ID"
+  api_user: "API_USER"
+  api_password: "${CONOHA_API_PASSWORD}"
+  flavor: "1gb"                 # flavor name/ID substring
+  image: "Ubuntu 24.04"         # image name substring
+  volume_type: ""               # empty = auto detect
+  volume_size_gb: 100
+  key_name: ""                  # registered SSH key name (optional)
+  hourly_yen: 1.9               # for cost display
+  monthly_cap_yen: 1065
+
+cloudflare:
+  api_token: "${CLOUDFLARE_API_TOKEN}"
+  zone: sasnews.dev
+  canonical: server.sasnews.dev
+  ttl: 60
+  placeholder_ip: 192.0.2.1
+
+rathole:
+  token: "${RATHOLE_TOKEN}"
+  version: "0.5.0"
+  download_url: "https://github.com/rathole-org/rathole/releases/download/v0.5.0/rathole-x86_64-unknown-linux-gnu.zip"
+  sha256: ""
+  control_port: 2333
+
+server:
+  bind: 127.0.0.1
+  port: 8787
+  max_sessions: 1
+
+defaults:
+  ttl_minutes: 120
+  max_ttl_minutes: 720
+  debug_ssh: false
+  ssh_port: 2222
+  home_ip: ""                   # empty = auto detect on start
+  relay_public: false           # true = allow relay control port from anywhere
+
+profiles:
+  mc:
+    host: mc.sasnews.dev
+    ttl_minutes: 120
+    services:
+      - name: minecraft
+        protocol: tcp
+        port: 25565
+        local_addr: 127.0.0.1:25565
+        allow: ["0.0.0.0/0"]
+        public: true
+      - name: bedrock
+        protocol: udp
+        port: 19132
+        local_addr: 127.0.0.1:19132
+        allow: ["0.0.0.0/0"]
+        public: true
+
+  ssh:
+    host: ssh.sasnews.dev
+    ttl_minutes: 30
+    services:
+      - name: ssh
+        protocol: tcp
+        port: 2222
+        local_addr: 127.0.0.1:22
+        allow_from_client_ip: true

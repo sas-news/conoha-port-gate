@@ -1,0 +1,256 @@
+"""Command line interface."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from typing import Any
+
+import httpx
+import uvicorn
+
+from . import cloudinit
+from .config import Config, ConfigError, load_config
+from .rules import build_ingress_rules
+from .sessions import SessionError
+from .store import Store
+
+
+def _base_url(cfg: Config) -> str:
+    host = cfg.server.bind
+    if host in ("0.0.0.0", "::"):
+        host = "127.0.0.1"
+    return f"http://{host}:{cfg.server.port}"
+
+
+def _request(
+    cfg: Config, method: str, path: str, *, json_body: dict[str, Any] | None = None
+) -> Any:
+    url = _base_url(cfg) + path
+    try:
+        with httpx.Client(timeout=30) as client:
+            resp = client.request(method, url, json=json_body)
+    except httpx.HTTPError as exc:
+        raise SystemExit(
+            f"PortGate API に接続できません ({url})。`portgate serve` を起動してください: {exc}"
+        ) from exc
+    if resp.status_code >= 400:
+        try:
+            detail = resp.json().get("error")
+        except ValueError:
+            detail = resp.text
+        raise SystemExit(f"API error {resp.status_code}: {detail}")
+    return resp.json()
+
+
+def _print_session(session: dict[str, Any]) -> None:
+    print(f"id       : {session['id']}")
+    print(f"profile  : {session['profile']}")
+    print(f"state    : {session['state']} ({session['step']} {session['progress']}%)")
+    print(f"host     : {session.get('host') or '-'}")
+    print(f"ip       : {session.get('ip') or '-'}")
+    print(f"expires  : {session['expiresAt']} (残り {session['remainingSeconds']//60} 分)")
+    print(f"cost     : 約 {session['estimatedCostYen']} 円")
+    if session.get("error"):
+        print(f"error    : {session['error']}")
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    from .api import create_app
+
+    app = create_app(cfg, args.db)
+    uvicorn.run(app, host=cfg.server.bind, port=cfg.server.port, log_level="info")
+    return 0
+
+
+def cmd_up(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    session = _request(
+        cfg,
+        "POST",
+        "/api/sessions",
+        json_body={"profile": args.profile, "ttl_minutes": args.ttl},
+    )
+    if args.json:
+        print(json.dumps(session, ensure_ascii=False, indent=2))
+        return 0
+    print(f"起動中: {session['id']} ({session['profile']})")
+    if not args.wait:
+        return 0
+    deadline = time.monotonic() + args.timeout
+    while time.monotonic() < deadline:
+        time.sleep(3)
+        session = _request(cfg, "GET", f"/api/sessions/{session['id']}")
+        print(f"  {session['state']} {session['step']} {session['progress']}%")
+        if session["state"] == "active":
+            _print_session(session)
+            return 0
+        if session["state"] in ("failed", "closed"):
+            _print_session(session)
+            return 1
+    print("タイムアウト。`portgate status` で確認してください。")
+    return 1
+
+
+def cmd_down(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    if args.id:
+        session = _request(cfg, "DELETE", f"/api/sessions/{args.id}")
+        print(f"closing: {session['id']}")
+        return 0
+    data = _request(cfg, "GET", "/api/sessions")
+    active = [
+        s
+        for s in data.get("sessions", [])
+        if s["state"] in ("queued", "provisioning", "active")
+    ]
+    if not active:
+        print("開いているセッションはありません。")
+        return 0
+    for session in active:
+        _request(cfg, "DELETE", f"/api/sessions/{session['id']}")
+        print(f"closing: {session['id']} ({session['profile']})")
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    data = _request(cfg, "GET", "/api/sessions")
+    sessions = data.get("sessions", [])
+    if args.json:
+        print(json.dumps(sessions, ensure_ascii=False, indent=2))
+        return 0
+    if not sessions:
+        print("セッションはありません。")
+        return 0
+    for session in sessions:
+        _print_session(session)
+        print()
+    return 0
+
+
+def cmd_reap(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    result = _request(cfg, "POST", "/api/reap")
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+def cmd_config_check(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    print(f"config: {cfg.path}")
+    print(f"region: {cfg.conoha.region}")
+    print(f"canonical: {cfg.cloudflare.canonical}")
+    for name, profile in sorted(cfg.profiles.items()):
+        print(
+            f"  {name}: host={profile.host} ttl={profile.ttl_minutes}m "
+            f"services={[f'{s.protocol}/{s.port}' for s in profile.services]}"
+        )
+    print("OK")
+    return 0
+
+
+def cmd_cloud_init(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    profile = cfg.profiles.get(args.profile)
+    if profile is None:
+        raise SystemExit(f"unknown profile: {args.profile}")
+    home_ip = args.home_ip or cfg.defaults.home_ip
+    if not home_ip:
+        raise SystemExit("--home-ip か defaults.home_ip が必要です")
+    rules = build_ingress_rules(cfg, profile, home_ip)
+    print(cloudinit.render_user_data(cfg, profile, home_ip, rules))
+    return 0
+
+
+def cmd_client_config(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    profile = cfg.profiles.get(args.profile)
+    if profile is None:
+        raise SystemExit(f"unknown profile: {args.profile}")
+    lines = [
+        "[client]",
+        f'remote_addr = "{profile.host}:{cfg.rathole.control_port}"',
+        f"default_token = {json.dumps(cfg.rathole.token)}",
+        "",
+        "[client.transport]",
+        'type = "noise"',
+        "",
+    ]
+    for service in profile.services:
+        lines.append(f"[client.services.{service.name}]")
+        lines.append(f'local_addr = "{service.local_addr}"')
+        if service.protocol == "udp":
+            lines.append('type = "udp"')
+        lines.append("")
+    print("\n".join(lines).rstrip())
+    return 0
+
+
+def cmd_init_db(args: argparse.Namespace) -> int:
+    Store(args.db).close()
+    print(f"initialized {args.db}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="portgate", description="On-demand ConoHa relay")
+    parser.add_argument("--config", default="config.yaml", help="config file")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("serve", help="start API and admin page")
+    p.add_argument("--db", default="portgate.db")
+    p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("up", help="open a session")
+    p.add_argument("profile")
+    p.add_argument("--ttl", type=int, default=0, help="minutes")
+    p.add_argument("--wait", action="store_true")
+    p.add_argument("--timeout", type=int, default=300)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_up)
+
+    p = sub.add_parser("down", help="close session(s)")
+    p.add_argument("id", nargs="?")
+    p.set_defaults(func=cmd_down)
+
+    p = sub.add_parser("status", help="show sessions")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("reap", help="delete expired/orphan resources")
+    p.set_defaults(func=cmd_reap)
+
+    p = sub.add_parser("config-check", help="validate config")
+    p.set_defaults(func=cmd_config_check)
+
+    p = sub.add_parser("cloud-init", help="render cloud-init for a profile")
+    p.add_argument("profile")
+    p.add_argument("--home-ip")
+    p.set_defaults(func=cmd_cloud_init)
+
+    p = sub.add_parser("client-config", help="render rathole client config")
+    p.add_argument("profile")
+    p.set_defaults(func=cmd_client_config)
+
+    p = sub.add_parser("init-db", help="initialize sqlite database")
+    p.add_argument("--db", default="portgate.db")
+    p.set_defaults(func=cmd_init_db)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except (ConfigError, SessionError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,174 @@
+# 運用
+
+## 1. 前提
+
+- 常時起動のサーバー（自宅サーバー可）で `portgate serve` を動かす。Python 3.11+。
+- ConoHa VPS 3.0 のアカウントと API ユーザー。
+- `sasnews.dev` の DNS が Cloudflare で管理されている。
+- 管理ページだけ外部公開する。Cloudflare Tunnel + Access を使う。
+
+## 2. ConoHa の準備
+
+1. コントロールパネル → API → API ユーザーを作成。テナント ID とリージョン（例 `c3j1`）を控える。
+2. API サブユーザーのロールを最小限にする: `gmo-compute` / `gmo-network` / `gmo-volume`（イメージ参照に `gmo-image`）。
+3. SSH キーペアを登録する場合、`conoha.key_name` に名前を設定。SSH を使わないなら空でよい。
+4. フレーバーとイメージの実名を確認する（`conoha.flavor` / `conoha.image` は部分一致）。
+5. ボリュームタイプが分かるなら `conoha.volume_type` に設定。空なら API から自動選択する（要確認）。
+
+## 3. Cloudflare の準備
+
+### 3.1 API トークン
+
+- `Zone.DNS:Edit` を `sasnews.dev` のみに付与。
+- 環境変数 `CLOUDFLARE_API_TOKEN` に入れる。Global API Key は使わない。
+
+### 3.2 DNS レコード（初回だけ）
+
+| 名前 | 型 | 値 | Proxy | TTL |
+|---|---|---|---|---|
+| `server` | A | `192.0.2.1`（初期は閉塞） | DNS only | 60 |
+| `mc` | CNAME | `server.sasnews.dev` | DNS only | 300 |
+| `ssh` | CNAME | `server.sasnews.dev` | DNS only | 300 |
+| `bedrock` | CNAME | `server.sasnews.dev` | DNS only | 300 |
+| `_minecraft._tcp.mc` | SRV | `0 5 25565 server.sasnews.dev.` | — | 60 |
+| `my` | Tunnel の CNAME | `<UUID>.cfargotunnel.com` | Proxied | Auto |
+
+- `server` は **A 1 本だけ**。Worker/アプリが毎セッション更新する。
+- 閉塞はレコード削除ではなく `192.0.2.1` への差し替え（ネガティブキャッシュ回避）。
+- Minecraft Java は `mc.sasnews.dev` だけで SRV 解決。Bedrock は `bedrock.sasnews.dev:19132`。
+
+### 3.3 Tunnel と Access
+
+1. `cloudflared tunnel create portgate` でトンネル作成。
+2. [deploy/cloudflared.yml.example](../deploy/cloudflared.yml.example) を `/etc/cloudflared/config.yml` にコピーし、Tunnel ID と credentials を設定。
+3. `cloudflared tunnel route dns portgate my.sasnews.dev`。
+4. Cloudflare Access で `my.sasnews.dev` を保護（自分のメールのみ許可）。
+5. `systemctl enable --now cloudflared`。
+
+`portgate serve` は `127.0.0.1:8787` のみ。Tunnel の ingress はこのアドレスだけを指す。
+
+## 4. インストール
+
+```bash
+sudo useradd --system --home /opt/portgate --shell /usr/sbin/nologin portgate
+sudo mkdir -p /opt/portgate /etc/portgate /var/lib/portgate
+sudo chown portgate:portgate /var/lib/portgate
+# ソースを /opt/portgate に配置
+cd /opt/portgate
+python3 -m venv .venv
+.venv/bin/pip install -e .
+
+sudo cp config.example.yaml /etc/portgate/config.yaml
+sudo chmod 600 /etc/portgate/config.yaml
+sudo editor /etc/portgate/config.yaml
+
+sudo install -m 600 /dev/null /etc/portgate/env
+sudo editor /etc/portgate/env
+# CONOHA_API_PASSWORD=...
+# CLOUDFLARE_API_TOKEN=...
+# RATHOLE_TOKEN=...（32 バイト以上のランダム）
+
+sudo cp deploy/portgate.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now portgate
+sudo systemctl status portgate
+```
+
+初回確認:
+
+```bash
+sudo -u portgate /opt/portgate/.venv/bin/portgate --config /etc/portgate/config.yaml config-check
+curl -s http://127.0.0.1:8787/api/health | jq
+```
+
+## 5. 運用手順
+
+### 開く
+
+```bash
+portgate --config config.yaml up mc --ttl 120 --wait
+```
+
+Discord Bot からは `POST http://127.0.0.1:8787/api/sessions` に `{"profile":"mc","ttl_minutes":120}` を投げ、`GET /api/sessions/{id}` を 3 秒間隔でポーリングする。
+
+### 状態
+
+```bash
+portgate --config config.yaml status
+curl -s http://127.0.0.1:8787/api/sessions | jq
+```
+
+### 閉じる
+
+```bash
+portgate --config config.yaml down          # 全セッション
+portgate --config config.yaml down <id>
+```
+
+### 延長
+
+```bash
+curl -sS -X POST http://127.0.0.1:8787/api/sessions/<id>/heartbeat \
+  -H 'content-type: application/json' -d '{"extend_minutes":60}' | jq
+```
+
+### 強制回収
+
+```bash
+portgate --config config.yaml reap
+```
+
+### 管理ページ
+
+`https://my.sasnews.dev/`（Access ログイン後）。表示は 5〜15 秒ごとに更新。IP はここで確認できる。
+
+## 6. トラブルシュート
+
+| 症状 | 確認 | 対処 |
+|---|---|---|
+| `config-check` で環境変数エラー | `env` の secret 名 | `/etc/portgate/env` を修正 |
+| セッションが `failed` | `systemctl status` とログ | `error` を確認。ConoHa のクォータ/API 制限を疑う |
+| 起動するが接続できない | SG 一覧、ufw、rathole | `portgate cloud-init` の出力と ConoHa コンソールを比較 |
+| DNS が古い IP | `dig server.sasnews.dev` | TTL 60 秒待つ。管理ページの IP へ直結 |
+| 孤児が残る | `portgate status` / ConoHa コンソール | `reap`。改善しなければログ |
+| 管理ページが見えない | `systemctl status cloudflared`、Access | Tunnel と ingress を確認 |
+| 課金が止まらない | ConoHa の VPS/ボリューム一覧 | サーバー・ボリューム・SG を手動削除 |
+
+ログ:
+
+```bash
+journalctl -u portgate -f
+journalctl -u cloudflared -f
+```
+
+DB:
+
+```bash
+sqlite3 /var/lib/portgate/portgate.db 'select id,profile,state,step,error from sessions order by created_at desc limit 20;'
+```
+
+## 7. 初回に確認する項目
+
+1. `volume_type` の実値（`ConoHa /volumes/types`）
+2. フレーバー名・イメージ名（部分一致で解決できるか）
+3. SG ルール作成直後に接続できるか（反映遅延）
+4. サーバー削除→ボリューム削除が 409 にならないか
+5. cloud-init ログ（`/var/log/cloud-init-output.log` をコンソールで確認）
+6. rathole の UDP サービス（Bedrock）が通るか
+7. Cloudflare API のレート制限（連続作成時）
+8. ネームタグの最大文字数
+
+## 8. 付録: 他プロバイダ
+
+| プロバイダ | 国内 | 1GB 級 | 停止時 | 備考 |
+|---|---|---|---|---|
+| ConoHa VPS | ○ | 1.9 円/h（512MB 1.3 円） | 課金継続 → 削除 | 本ツールの既定 |
+| Vultr | 東京/大阪 | $0.007/h ≈ 1.05 円 | destroy まで課金 | API が簡潔 |
+| Linode | 東京/大阪 | $0.0075/h ≈ 1.1 円 | 削除まで課金 | API が簡潔 |
+| UpCloud | 東京 | €5〜7/月 | Flexible は CPU/RAM 停止 | 要確認 |
+| AWS Lightsail | 東京 | $7/月 ≈ 1.4 円/h | 削除まで課金 | 固定 IP 込み |
+| AWS EC2 / GCP | 東京/大阪 | 秒課金 | 停止で disk/IP 課金 | 構成が重い |
+| Oracle Always Free | 東京/大阪 | 0 円（2 OCPU/12GB） | — | 容量・停止リスク |
+| Cloudflare Tunnel | — | 0 円 | — | HTTP/SSH 向け |
+
+どのプロバイダでも「停止では課金が止まらない」ものが多い。待機 0 円は削除が条件。

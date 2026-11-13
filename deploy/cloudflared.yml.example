@@ -1,0 +1,10 @@
+# Cloudflare Tunnel for the admin page only.
+# The API/UI is bound to 127.0.0.1:8787 and is not reachable from the LAN/internet.
+# Protect my.sasnews.dev with Cloudflare Access (email policy) in the dashboard.
+tunnel: REPLACE_WITH_TUNNEL_ID
+credentials-file: /etc/cloudflared/REPLACE_WITH_TUNNEL_UUID.json
+
+ingress:
+  - hostname: my.sasnews.dev
+    service: http://127.0.0.1:8787
+  - service: http_status:404
