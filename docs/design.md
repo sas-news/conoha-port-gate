@@ -153,7 +153,7 @@ ufw を default deny / allow outgoing にし、SG と同じルールを追加。
 
 - 動的: `server.sasnews.dev` A（TTL 60、DNS only）。開始で実 IP、終了で `192.0.2.1`。
 - 静的: `mc.sasnews.dev` / `ssh.sasnews.dev` / `bedrock.sasnews.dev` の CNAME → `server`。Minecraft は SRV `_minecraft._tcp.mc` でポート省略可。
-- 管理: `my.sasnews.dev` は Worker ではなく Tunnel + Access。DNS は Proxied。
+- 管理: `my.sasnews.dev` は Cloudflare Tunnel + Access。DNS は Proxied。
 - 閉塞時にレコードを消さない（NXDOMAIN のネガティブキャッシュ回避）。
 - **DDNS クライアントは使わない**。IP は ConoHa の作成 API が返すので検出不要。VPS 上に Cloudflare 資格情報を置かずに済む。閉塞も制御プレーンが同時に行える。
 - 詳細は [operations.md](operations.md) の DNS 節。
