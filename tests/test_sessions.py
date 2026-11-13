@@ -22,8 +22,8 @@ conoha:
   volume_size_gb: 100
 cloudflare:
   api_token: "${CLOUDFLARE_API_TOKEN}"
-  zone: sasnews.dev
-  canonical: server.sasnews.dev
+  zone: example.com
+  canonical: server.example.com
   placeholder_ip: 192.0.2.1
 rathole:
   token: "0123456789abcdef0123456789abcdef"
@@ -37,7 +37,7 @@ defaults:
   home_ip: "203.0.113.10"
 profiles:
   mc:
-    host: mc.sasnews.dev
+    host: mc.example.com
     services:
       - name: minecraft
         protocol: tcp

@@ -8,3 +8,5 @@ config.yaml
 .pytest_cache/
 .DS_Store
 .uv-cache/
+.uv-tools/
+.uv-bin/

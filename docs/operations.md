@@ -5,7 +5,7 @@
 - 常時起動のサーバー（自宅サーバー可）で `cpg serve` を動かす。Python 3.11+。
 - `uv`（推奨）または venv + pip。
 - ConoHa VPS 3.0 のアカウントと API ユーザー。
-- `sasnews.dev` の DNS が Cloudflare で管理されている。
+- `example.com` の DNS が Cloudflare で管理されている。
 - 管理ページだけ外部公開する。Cloudflare Tunnel + Access を使う。
 
 ## 2. ConoHa の準備
@@ -20,7 +20,7 @@
 
 ### 3.1 API トークン
 
-- `Zone.DNS:Edit` を `sasnews.dev` のみに付与。
+- `Zone.DNS:Edit` を `example.com` のみに付与。
 - 環境変数 `CLOUDFLARE_API_TOKEN` に入れる。Global API Key は使わない。
 
 ### 3.2 DNS レコード（初回だけ）
@@ -28,22 +28,22 @@
 | 名前 | 型 | 値 | Proxy | TTL |
 |---|---|---|---|---|
 | `server` | A | `192.0.2.1`（初期は閉塞） | DNS only | 60 |
-| `mc` | CNAME | `server.sasnews.dev` | DNS only | 300 |
-| `ssh` | CNAME | `server.sasnews.dev` | DNS only | 300 |
-| `bedrock` | CNAME | `server.sasnews.dev` | DNS only | 300 |
-| `_minecraft._tcp.mc` | SRV | `0 5 25565 server.sasnews.dev.` | — | 60 |
+| `mc` | CNAME | `server.example.com` | DNS only | 300 |
+| `ssh` | CNAME | `server.example.com` | DNS only | 300 |
+| `bedrock` | CNAME | `server.example.com` | DNS only | 300 |
+| `_minecraft._tcp.mc` | SRV | `0 5 25565 server.example.com.` | — | 60 |
 | `my` | Tunnel の CNAME | `<UUID>.cfargotunnel.com` | Proxied | Auto |
 
 - `server` は **A 1 本だけ**。Worker/アプリが毎セッション更新する。
 - 閉塞はレコード削除ではなく `192.0.2.1` への差し替え（ネガティブキャッシュ回避）。
-- Minecraft Java は `mc.sasnews.dev` だけで SRV 解決。Bedrock は `bedrock.sasnews.dev:19132`。
+- Minecraft Java は `mc.example.com` だけで SRV 解決。Bedrock は `bedrock.example.com:19132`。
 
 ### 3.3 Tunnel と Access
 
 1. `cloudflared tunnel create conoha-port-gate` でトンネル作成。
 2. [deploy/cloudflared.yml.example](../deploy/cloudflared.yml.example) を `/etc/cloudflared/config.yml` にコピーし、Tunnel ID と credentials を設定。
-3. `cloudflared tunnel route dns conoha-port-gate my.sasnews.dev`。
-4. Cloudflare Access で `my.sasnews.dev` を保護（自分のメールのみ許可）。
+3. `cloudflared tunnel route dns conoha-port-gate admin.example.com`。
+4. Cloudflare Access で `admin.example.com` を保護（許可するメールアドレスのみ）。
 5. `systemctl enable --now cloudflared`。
 
 `cpg serve` は `127.0.0.1:8787` のみ。Tunnel の ingress はこのアドレスだけを指す。
@@ -89,7 +89,7 @@ curl -s http://127.0.0.1:8787/api/health | jq
 cpg up mc --ttl 120 --wait
 ```
 
-Discord Bot からは `POST http://127.0.0.1:8787/api/sessions` に `{"profile":"mc","ttl_minutes":120}` を投げ、`GET /api/sessions/{id}` を 3 秒間隔でポーリングする。
+Bot やスクリプトからは `POST http://127.0.0.1:8787/api/sessions` に `{"profile":"mc","ttl_minutes":120}` を投げ、`GET /api/sessions/{id}` を 3 秒間隔でポーリングする。
 
 ### 状態
 
@@ -120,7 +120,7 @@ cpg reap
 
 ### 管理ページ
 
-`https://my.sasnews.dev/`（Access ログイン後）。表示は 5〜15 秒ごとに更新。IP はここで確認できる。
+`https://admin.example.com/`（Access ログイン後）。表示は 5〜15 秒ごとに更新。IP はここで確認できる。
 
 ## 6. トラブルシュート
 
@@ -129,7 +129,7 @@ cpg reap
 | `config-check` で環境変数エラー | `env` の secret 名 | `/etc/conoha-port-gate/env` を修正 |
 | セッションが `failed` | `systemctl status` とログ | `error` を確認。ConoHa のクォータ/API 制限を疑う |
 | 起動するが接続できない | SG 一覧、ufw、rathole | `conoha-port-gate cloud-init` の出力と ConoHa コンソールを比較 |
-| DNS が古い IP | `dig server.sasnews.dev` | TTL 60 秒待つ。管理ページの IP へ直結 |
+| DNS が古い IP | `dig server.example.com` | TTL 60 秒待つ。管理ページの IP へ直結 |
 | 孤児が残る | `conoha-port-gate status` / ConoHa コンソール | `reap`。改善しなければログ |
 | 管理ページが見えない | `systemctl status cloudflared`、Access | Tunnel と ingress を確認 |
 | 課金が止まらない | ConoHa の VPS/ボリューム一覧 | サーバー・ボリューム・SG を手動削除 |

@@ -4,7 +4,7 @@ ConoHa VPS を必要なときだけ作り、指定したポートだけを開け
 
 - VPS はセッションごとに作成し、終了時にサーバー・ボリューム・セキュリティグループ・DNS を削除
 - ポートはセッション専用のセキュリティグループで、プロファイルに書いた分だけ開放
-- `server.sasnews.dev` の A レコード 1 本を更新し、`mc.sasnews.dev` などは静的 CNAME で解決
+- `server.example.com` の A レコード 1 本を更新し、`mc.example.com` などは静的 CNAME で解決
 - 制御プロセスは `127.0.0.1` のみ。管理ページは Cloudflare Tunnel + Access で公開できる
 
 ## 前提
@@ -21,19 +21,19 @@ ConoHa VPS を必要なときだけ作り、指定したポートだけを開け
 
 ### Cloudflare
 
-- `sasnews.dev` のゾーンが Cloudflare で管理されている
+- `example.com` のゾーンが Cloudflare で管理されている
 - `Zone.DNS:Edit` 権限の API トークン（対象ゾーン限定）
 - DNS レコード:
 
 | 名前 | 型 | 値 | Proxy | TTL |
 |---|---|---|---|---|
 | `server` | A | `192.0.2.1`（初期は閉塞） | DNS only | 60 |
-| `mc` | CNAME | `server.sasnews.dev` | DNS only | 300 |
-| `ssh` | CNAME | `server.sasnews.dev` | DNS only | 300 |
-| `bedrock` | CNAME | `server.sasnews.dev` | DNS only | 300 |
-| `_minecraft._tcp.mc` | SRV | `0 5 25565 server.sasnews.dev.` | — | 60 |
+| `mc` | CNAME | `server.example.com` | DNS only | 300 |
+| `ssh` | CNAME | `server.example.com` | DNS only | 300 |
+| `bedrock` | CNAME | `server.example.com` | DNS only | 300 |
+| `_minecraft._tcp.mc` | SRV | `0 5 25565 server.example.com.` | — | 60 |
 
-管理ページを外部公開する場合のみ、Cloudflare Tunnel と Access も使う（`my.sasnews.dev`）。
+管理ページを外部公開する場合のみ、Cloudflare Tunnel と Access も使う（`admin.example.com`）。
 
 ### 自宅側
 
@@ -47,15 +47,24 @@ ConoHa VPS を必要なときだけ作り、指定したポートだけを開け
 ### ネットワーク
 
 - 自宅のグローバル IPv4 は起動時に自動検出する。固定したい場合は `defaults.home_ip` に設定
-- `server.sasnews.dev` は Cloudflare の DNS only。TCP/UDP の任意ポートはプロキシできない
+- `server.example.com` は Cloudflare の DNS only。TCP/UDP の任意ポートはプロキシできない
 
 ## インストール
 
-uv を使う場合:
+`cpg` をどこからでも使う場合（推奨）:
+
+```bash
+uv tool install .
+uv tool update-shell   # PATH を設定（反映にはシェル再起動）
+cp config.example.yaml config.yaml
+```
+
+リポジトリ内で開発する場合:
 
 ```bash
 uv sync --extra dev
 cp config.example.yaml config.yaml
+# 以降は `uv run cpg ...` でも `cpg ...` でも動く
 ```
 
 venv を使う場合:
@@ -80,7 +89,7 @@ export RATHOLE_TOKEN="$(openssl rand -hex 32)"
 3. 設定を検証する。
 
 ```bash
-uv run cpg config-check
+cpg config-check
 ```
 
 4. Cloudflare に上の DNS レコードを作成する（初回のみ）。
@@ -88,7 +97,7 @@ uv run cpg config-check
 5. 自宅側の rathole クライアント設定を生成する。
 
 ```bash
-uv run cpg client-config mc > client.toml
+cpg client-config mc > client.toml
 ```
 
 `client.toml` を `/etc/rathole/client.toml` に置き、rathole クライアントを systemd などで常駐させる。サーバー側はセッション作成時に自動で配備される。
@@ -96,17 +105,17 @@ uv run cpg client-config mc > client.toml
 6. 制御プロセスを起動する。
 
 ```bash
-uv run cpg serve
+cpg serve
 ```
 
-管理ページは `http://127.0.0.1:8787/`。外部公開する場合は Cloudflare Tunnel を `my.sasnews.dev` に向け、Access を設定する（[deploy/cloudflared.yml.example](deploy/cloudflared.yml.example)）。
+管理ページは `http://127.0.0.1:8787/`。外部公開する場合は Cloudflare Tunnel を `admin.example.com` に向け、Access を設定する（[deploy/cloudflared.yml.example](deploy/cloudflared.yml.example)）。
 
 ## 使い方
 
 ### セッションを開く
 
 ```bash
-uv run cpg up mc --ttl 120 --wait
+cpg up mc --ttl 120 --wait
 ```
 
 `--wait` を付けると `active` になるまで待つ（通常 60〜120 秒）。完了すると接続先と IP が表示される。
@@ -114,7 +123,7 @@ uv run cpg up mc --ttl 120 --wait
 ### 状態を見る
 
 ```bash
-uv run cpg status
+cpg status
 ```
 
 管理ページでも残り時間・概算コスト・IP を確認できる。
@@ -122,8 +131,8 @@ uv run cpg status
 ### 接続する
 
 ```bash
-dig +short mc.sasnews.dev
-mc.sasnews.dev:25565
+dig +short mc.example.com
+mc.example.com:25565
 ```
 
 DNS は TTL 60 秒。開始直後は反映待ちか、表示された IP へ直接接続する。
@@ -131,7 +140,7 @@ DNS は TTL 60 秒。開始直後は反映待ちか、表示された IP へ直�
 ### 閉じる
 
 ```bash
-uv run cpg down
+cpg down
 ```
 
 サーバー・ボリューム・SG・DNS が削除される。TTL を過ぎた場合も 30 秒ごとのリーパーが自動で削除する。
@@ -146,10 +155,10 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions/<id>/heartbeat \
 ### 孤児を回収する
 
 ```bash
-uv run cpg reap
+cpg reap
 ```
 
-### Discord Bot から呼ぶ
+### 外部プロセスから呼ぶ
 
 `127.0.0.1:8787` の HTTP API を直接叩く。
 
@@ -164,7 +173,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 
 ## コマンド
 
-`cpg` は `conoha-port-gate` の短縮エイリアス。どちらでも同じように動く。
+`cpg` は `conoha-port-gate` の短縮エイリアス。どちらでも同じように動く。`uv tool install .` していない開発時は `uv run cpg ...`。
 `--config` は省略可能（`$CONOHA_PORT_GATE_CONFIG` → `./config.yaml` → `/etc/conoha-port-gate/config.yaml` の順で探す）。
 
 | コマンド | 内容 |

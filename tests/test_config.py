@@ -21,8 +21,8 @@ conoha:
   monthly_cap_yen: 1065
 cloudflare:
   api_token: "${CLOUDFLARE_API_TOKEN}"
-  zone: sasnews.dev
-  canonical: server.sasnews.dev
+  zone: example.com
+  canonical: server.example.com
   ttl: 60
   placeholder_ip: 192.0.2.1
 rathole:
@@ -44,7 +44,7 @@ defaults:
   relay_public: false
 profiles:
   mc:
-    host: mc.sasnews.dev
+    host: mc.example.com
     services:
       - name: minecraft
         protocol: tcp
@@ -65,7 +65,7 @@ def test_load_valid(tmp_path, monkeypatch):
     monkeypatch.setenv("CONOHA_API_PASSWORD", "secret")
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "token")
     cfg = load_config(write(tmp_path, BASE))
-    assert cfg.cloudflare.canonical == "server.sasnews.dev"
+    assert cfg.cloudflare.canonical == "server.example.com"
     assert cfg.profiles["mc"].services[0].port == 25565
     assert cfg.conoha.api_password == "secret"
 

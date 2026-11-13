@@ -16,8 +16,8 @@ conoha:
 
 cloudflare:
   api_token: "${CLOUDFLARE_API_TOKEN}"
-  zone: sasnews.dev
-  canonical: server.sasnews.dev
+  zone: example.com
+  canonical: server.example.com
   ttl: 60
   placeholder_ip: 192.0.2.1
 
@@ -43,7 +43,7 @@ defaults:
 
 profiles:
   mc:
-    host: mc.sasnews.dev
+    host: mc.example.com
     ttl_minutes: 120
     services:
       - name: minecraft
@@ -60,7 +60,7 @@ profiles:
         public: true
 
   ssh:
-    host: ssh.sasnews.dev
+    host: ssh.example.com
     ttl_minutes: 30
     services:
       - name: ssh
