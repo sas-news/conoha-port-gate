@@ -6,10 +6,10 @@ conoha:
   tenant_id: "TENANT_ID"
   api_user: "API_USER"
   api_password: "${CONOHA_API_PASSWORD}"
-  # 512MB プランは Ubuntu 22.04 以降が選べないため Debian を使う。
+  # 512MB は Ubuntu が選べないため Debian 13 を使う（Debian 12 でも可）。
   # 1GB 以上なら Ubuntu 24.04 / volume_size_gb: 100 / hourly 1.9 / cap 1065 に変更。
   flavor: "512mb"               # flavor name/ID substring
-  image: "Debian 12"            # image name substring
+  image: "Debian 13"            # image name substring
   volume_type: ""               # empty = auto detect
   volume_size_gb: 30
   key_name: ""                  # registered SSH key name (optional)

@@ -20,7 +20,7 @@ ConoHa VPS を必要なときだけ作り、指定したポートだけを開け
   - 「API情報」からテナント ID とリージョン（例: `c3j1`）を控える
   - API ユーザーは全サービス操作権限を持つ（権限は変更できない）
 - 使うフレーバー名とイメージ名
-  - 512MB: **Debian 12**（Ubuntu 22.04 以降は 512MB で選べない）
+  - 512MB: **Debian 13**（Ubuntu 22.04 以降は 512MB で選べない）
   - 1GB 以上: Ubuntu 24.04 も可
 - ブートボリュームの `volume_type`（分からなければ空で自動選択）
 - SSH で入る場合のみ、登録済みの SSH キーペア名
@@ -83,7 +83,7 @@ cp config.example.yaml config.yaml
 
 ## 初期設定
 
-1. `config.yaml` を編集する。最低限、`conoha`（テナント ID、API ユーザー、フレーバー、イメージ）と `cloudflare`（ゾーン、正規ホスト名）を設定する。`config.example.yaml` は 512MB + Debian 12 が既定。1GB 以上で Ubuntu を使う場合は `flavor` / `image` / `volume_size_gb` / `hourly_yen` / `monthly_cap_yen` を変更する。
+1. `config.yaml` を編集する。最低限、`conoha`（テナント ID、API ユーザー、フレーバー、イメージ）と `cloudflare`（ゾーン、正規ホスト名）を設定する。`config.example.yaml` は 512MB + Debian 13 が既定。1GB 以上で Ubuntu を使う場合は `flavor` / `image` / `volume_size_gb` / `hourly_yen` / `monthly_cap_yen` を変更する。
 2. 環境変数を設定する。
 
 ```bash

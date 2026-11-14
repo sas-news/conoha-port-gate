@@ -1,77 +1,202 @@
-# 運用
+# セットアップと運用
+
+ConoHa の契約から、Cloudflare、サーバー設定、最初のセッションまでを順に進める。
+
+## 0. 全体の順序
+
+1. ConoHa: VPS を 1 台契約 → API ユーザー作成 → テナント ID / リージョンを控える
+2. Cloudflare: API トークン → DNS レコード → Tunnel / Access（管理ページのみ）
+3. サーバー: `uv` と `cpg` を入れる → `config.yaml` と環境変数
+4. 自宅側: rathole クライアントを常駐
+5. 制御プロセス: `cpg serve` を systemd で常駐
+6. 最初のセッション: `cpg up` → 接続 → `cpg down`
 
 ## 1. 前提
 
-- 常時起動のサーバー（自宅サーバー可）で `cpg serve` を動かす。Python 3.11+。
-- `uv`（推奨）または venv + pip。
-- ConoHa VPS 3.0 のアカウントと API ユーザー。
+- 常時起動のサーバー（自宅サーバー可）。Python 3.11+ と `uv`。
+- ConoHa VPS 3.0 のアカウント。
 - `example.com` の DNS が Cloudflare で管理されている。
-- 管理ページだけ外部公開する。Cloudflare Tunnel + Access を使う。
+- 管理ページを外部公開する場合のみ Cloudflare Tunnel と Access を使う。
+- 自宅のポート開放は不要。外向き HTTPS と VPS の 2333/tcp への outbound が通ればよい。
 
-## 2. ConoHa の準備
+## 2. ConoHa
 
-### 2.1 初回だけ VPS を契約する
+### 2.1 VPS を 1 台契約する
 
 API ユーザーを作るにはコントロールパネルの VPS メニューが必要で、VPS 契約がないと契約ページへ誘導される。初回だけ手動で 1 台契約する。
 
-- 512MB を選ぶ場合: OS は **Debian 12**（Ubuntu 22.04 以降は 512MB では選択できない）
-- 1GB 以上を選ぶ場合: Ubuntu 24.04 も選べる
+- 512MB: OS は **Debian 13**（Ubuntu は最小メモリ 1GB のため 512MB では選べない）
+- 1GB 以上: Ubuntu 24.04 も選べる
 - 契約後、コントロールパネル上部「VPS」→ 左メニュー「API」が表示される
-- API ユーザー作成後、初回 VPS は削除してよい（API で VPS 一覧が取れることを確認してから）
+- 初回 VPS は API ユーザー作成後に削除してよい（API で VPS 一覧が取れることを確認してから）
 
 ### 2.2 API ユーザーを作る
 
-1. コントロールパネル `https://www.conoha.jp/login/` にログインする。
-2. 上部メニュー「VPS」→ 左メニュー「API」を開く。
-3. 「APIユーザー」の「+ ユーザー」を押し、パスワードを設定して保存する。
-4. 「API情報」→「テナント情報」「エンドポイント」でテナント ID、リージョン（例 `c3j1`）、エンドポイントを確認する。
+1. [ConoHa ログイン](https://www.conoha.jp/login/) からログインする。
+2. コントロールパネル左下の「バージョン切替」で **Ver.3.0** を選ぶ。
+3. 上部メニュー「VPS」→ 左メニュー「API」を開く。
+4. 「APIユーザー」の「+ ユーザー」を押し、パスワードを設定して保存する。
+5. 「API情報」→「テナント情報」「エンドポイント」で以下を控える。
 
-ConoHa に「API キー」という単一のキーはない。API ユーザー名とパスワードでトークンを発行し、そのトークンで API を呼ぶ。API ユーザーは 1 アカウント 1 つで、権限は変更できない（全サービス操作可能）。
+| 項目 | 例 | config |
+|---|---|---|
+| テナント ID | `xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` | `conoha.tenant_id` |
+| API ユーザー名 | `c3j1xxxxxx` | `conoha.api_user` |
+| API ユーザーのパスワード | （設定したもの） | 環境変数 `CONOHA_API_PASSWORD` |
+| リージョン | `c3j1`（エンドポイントのホスト名から） | `conoha.region` |
 
-### 2.3 その他
+- ConoHa に「API キー」という単一のキーはない。API ユーザー名＋パスワードでトークンを発行する。
+- API ユーザーは 1 アカウント 1 つ。権限は変更できない（全サービス操作可能）。
+- パスワードは ConoHa アカウントのパスワードではなく、API ユーザーに設定したもの。
 
-1. SSH キーペアを登録する場合、`conoha.key_name` に名前を設定。SSH を使わないなら空でよい。
-2. フレーバーとイメージの実名を確認する（`conoha.flavor` / `conoha.image` は部分一致）。
-3. ボリュームタイプが分かるなら `conoha.volume_type` に設定。空なら API から自動選択する。
+### 2.3 SSH キー（任意）
 
-## 3. Cloudflare の準備
+VPS に SSH で入る場合だけ、コントロールパネルで SSH キーを登録し、`conoha.key_name` に名前を設定する。使わないなら空でよい（`debug_ssh: false`）。
+
+## 3. Cloudflare
 
 ### 3.1 API トークン
 
-- `Zone.DNS:Edit` を `example.com` のみに付与。
-- 環境変数 `CLOUDFLARE_API_TOKEN` に入れる。Global API Key は使わない。
+1. Cloudflare ダッシュボード → プロフィール → API トークン → トークンを作成。
+2. テンプレート「ゾーン DNS の編集」を使い、対象ゾーンを `example.com` のみにする。
+3. 権限が `Zone.DNS:Edit` だけであることを確認して作成。
+4. 値を環境変数 `CLOUDFLARE_API_TOKEN` に入れる。Global API Key は使わない。
 
 ### 3.2 DNS レコード（初回だけ）
 
+`server` は閉塞用のプレースホルダから始める。サービス名は静的 CNAME で `server` を指す。
+
 | 名前 | 型 | 値 | Proxy | TTL |
 |---|---|---|---|---|
-| `server` | A | `192.0.2.1`（初期は閉塞） | DNS only | 60 |
+| `server` | A | `192.0.2.1`（閉塞） | DNS only | 60 |
 | `mc` | CNAME | `server.example.com` | DNS only | 300 |
 | `ssh` | CNAME | `server.example.com` | DNS only | 300 |
 | `bedrock` | CNAME | `server.example.com` | DNS only | 300 |
 | `_minecraft._tcp.mc` | SRV | `0 5 25565 server.example.com.` | — | 60 |
-| `my` | Tunnel の CNAME | `<UUID>.cfargotunnel.com` | Proxied | Auto |
 
-- `server` は **A 1 本だけ**。Worker/アプリが毎セッション更新する。
-- 閉塞はレコード削除ではなく `192.0.2.1` への差し替え（ネガティブキャッシュ回避）。
+- `server` の A は `cpg` がセッションごとに更新する。TTL 60。
+- 閉塞時は `192.0.2.1`。レコード削除はしない（ネガティブキャッシュ回避）。
 - Minecraft Java は `mc.example.com` だけで SRV 解決。Bedrock は `bedrock.example.com:19132`。
+- `admin` は Tunnel が自動作成する（次節）。
 
-### 3.3 Tunnel と Access
+### 3.3 Cloudflare Tunnel（管理ページを外部公開する場合）
 
-1. `cloudflared tunnel create conoha-port-gate` でトンネル作成。
-2. [deploy/cloudflared.yml.example](../deploy/cloudflared.yml.example) を `/etc/cloudflared/config.yml` にコピーし、Tunnel ID と credentials を設定。
-3. `cloudflared tunnel route dns conoha-port-gate admin.example.com`。
-4. Cloudflare Access で `admin.example.com` を保護（許可するメールアドレスのみ）。
-5. `systemctl enable --now cloudflared`。
+`cpg serve` は `127.0.0.1:8787` のみ。外部から見たい場合だけ Tunnel を使う。
 
-`cpg serve` は `127.0.0.1:8787` のみ。Tunnel の ingress はこのアドレスだけを指す。
+```bash
+# cloudflared のインストール（Debian/Ubuntu）
+curl -fsSL -o /tmp/cloudflared.deb \
+  https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+sudo dpkg -i /tmp/cloudflared.deb
 
-## 4. インストール
+cloudflared tunnel login
+cloudflared tunnel create conoha-port-gate
+cloudflared tunnel route dns conoha-port-gate admin.example.com
+```
+
+`/etc/cloudflared/config.yml`:
+
+```yaml
+tunnel: <TUNNEL_ID>
+credentials-file: /etc/cloudflared/<TUNNEL_UUID>.json
+
+ingress:
+  - hostname: admin.example.com
+    service: http://127.0.0.1:8787
+  - service: http_status:404
+```
+
+```bash
+sudo cloudflared service install
+sudo systemctl enable --now cloudflared
+```
+
+### 3.4 Cloudflare Access
+
+1. Zero Trust → Access → Applications → Add an application → Self-hosted。
+2. Application domain に `admin.example.com` を指定。
+3. Policy を `Allow`、Include に自分のメールアドレスを指定。
+4. 保存。`https://admin.example.com/` にアクセスすると Access のログインになる。
+
+アプリ側に認証は付けていない。`127.0.0.1` バインドなので、外部に出るのは Tunnel 経由の管理ページだけ。
+
+## 4. サーバー側
+
+### 4.1 インストール
+
+```bash
+# uv（未導入なら）
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+git clone https://github.com/sas-news/conoha-port-gate.git
+cd conoha-port-gate
+
+# どこからでも cpg を使う場合
+uv tool install .
+uv tool update-shell
+
+# リポジトリ内で開発する場合
+uv sync --extra dev
+```
+
+### 4.2 設定ファイル
+
+```bash
+cp config.example.yaml config.yaml
+```
+
+`config.yaml` の主な項目:
+
+| 項目 | 値 |
+|---|---|
+| `conoha.tenant_id` | API 情報のテナント ID |
+| `conoha.api_user` | API ユーザー名 |
+| `conoha.region` | `c3j1` など |
+| `conoha.flavor` | `512mb`（1GB なら `1gb`） |
+| `conoha.image` | `Debian 13`（1GB 以上で Ubuntu なら `Ubuntu 24.04`） |
+| `conoha.volume_size_gb` | 512MB は 30、1GB 以上は 100 |
+| `conoha.key_name` | SSH キー名（任意） |
+| `cloudflare.zone` | `example.com` |
+| `cloudflare.canonical` | `server.example.com` |
+| `rathole.token` | ランダムな 32 バイト以上 |
+
+`config.example.yaml` は **512MB + Debian 13** が既定。1GB 以上で Ubuntu を使う場合は `flavor` / `image` / `volume_size_gb` / `hourly_yen` / `monthly_cap_yen` を変更する。
+
+### 4.3 環境変数
+
+```bash
+sudo mkdir -p /etc/conoha-port-gate
+sudo install -m 600 /dev/null /etc/conoha-port-gate/env
+sudo editor /etc/conoha-port-gate/env
+```
+
+```bash
+CONOHA_API_PASSWORD='API ユーザーのパスワード'
+CLOUDFLARE_API_TOKEN='Cloudflare の DNS 編集トークン'
+RATHOLE_TOKEN="$(openssl rand -hex 32)"
+```
+
+リポジトリ内で試すだけなら `export` でもよい。`config.yaml` と `env` は Git にコミットしない。
+
+### 4.4 検証
+
+```bash
+cpg config-check
+```
+
+### 4.5 起動
+
+```bash
+cpg serve
+```
+
+`http://127.0.0.1:8787/` で管理ページ。常駐させる場合:
 
 ```bash
 sudo useradd --system --home /opt/conoha-port-gate --shell /usr/sbin/nologin conohagate
 sudo mkdir -p /opt/conoha-port-gate /etc/conoha-port-gate /var/lib/conoha-port-gate
 sudo chown conohagate:conohagate /var/lib/conoha-port-gate
+
 # ソースを /opt/conoha-port-gate に配置
 cd /opt/conoha-port-gate
 uv sync --frozen
@@ -79,12 +204,7 @@ uv sync --frozen
 sudo cp config.example.yaml /etc/conoha-port-gate/config.yaml
 sudo chmod 600 /etc/conoha-port-gate/config.yaml
 sudo editor /etc/conoha-port-gate/config.yaml
-
-sudo install -m 600 /dev/null /etc/conoha-port-gate/env
 sudo editor /etc/conoha-port-gate/env
-# CONOHA_API_PASSWORD=...
-# CLOUDFLARE_API_TOKEN=...
-# RATHOLE_TOKEN=...（32 バイト以上のランダム）
 
 sudo cp deploy/conoha-port-gate.service /etc/systemd/system/
 sudo systemctl daemon-reload
@@ -92,65 +212,109 @@ sudo systemctl enable --now conoha-port-gate
 sudo systemctl status conoha-port-gate
 ```
 
-初回確認:
+## 5. 自宅側 rathole クライアント
+
+### 5.1 rathole のインストール
 
 ```bash
-sudo -u conohagate /opt/conoha-port-gate/.venv/bin/conoha-port-gate --config /etc/conoha-port-gate/config.yaml config-check
-curl -s http://127.0.0.1:8787/api/health | jq
+curl -fsSL -o /tmp/rathole.zip \
+  https://github.com/rathole-org/rathole/releases/download/v0.5.0/rathole-x86_64-unknown-linux-gnu.zip
+python3 -m zipfile -e /tmp/rathole.zip /tmp/rathole
+sudo install -m 755 /tmp/rathole/rathole /usr/local/bin/rathole
 ```
 
-## 5. 運用手順
+### 5.2 クライアント設定
 
-### 開く
+```bash
+cpg client-config mc > /tmp/client.toml
+sudo mkdir -p /etc/rathole
+sudo install -m 600 /tmp/client.toml /etc/rathole/client.toml
+```
+
+`/etc/systemd/system/rathole-client.service`:
+
+```ini
+[Unit]
+Description=rathole client
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/rathole /etc/rathole/client.toml
+Restart=always
+RestartSec=3
+LimitNOFILE=1048576
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now rathole-client
+```
+
+クライアントは `mc.example.com:2333` へ outbound 接続する。DNS はセッション開始時に VPS の IP へ切り替わる。
+
+## 6. 最初のセッション
 
 ```bash
 cpg up mc --ttl 120 --wait
 ```
 
-Bot やスクリプトからは `POST http://127.0.0.1:8787/api/sessions` に `{"profile":"mc","ttl_minutes":120}` を投げ、`GET /api/sessions/{id}` を 3 秒間隔でポーリングする。
-
-### 状態
+`active` になると接続先と IP が表示される。DNS は TTL 60 秒。
 
 ```bash
 cpg status
-curl -s http://127.0.0.1:8787/api/sessions | jq
+dig +short mc.example.com
+mc.example.com:25565
 ```
 
-### 閉じる
+終了:
 
 ```bash
-cpg down          # 全セッション
-cpg down <id>
+cpg down
 ```
 
-### 延長
+サーバー・ボリューム・SG・DNS が削除される。TTL 超過も 30 秒ごとのリーパーが削除する。
+
+## 7. Bot / スクリプトから呼ぶ
+
+`127.0.0.1:8787` の HTTP API を直接叩く。認証はないので localhost のまま使う。
 
 ```bash
-curl -sS -X POST http://127.0.0.1:8787/api/sessions/<id>/heartbeat \
-  -H 'content-type: application/json' -d '{"extend_minutes":60}' | jq
+curl -sS -X POST http://127.0.0.1:8787/api/sessions \
+  -H 'content-type: application/json' \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"profile":"mc","ttl_minutes":120}' | jq
 ```
 
-### 強制回収
+`202` とセッション ID が返る。`GET /api/sessions/{id}` を 3 秒間隔でポーリングし、`state=active` になったら接続先を表示する。
 
-```bash
-cpg reap
-```
+| メソッド | パス | 用途 |
+|---|---|---|
+| `POST` | `/api/sessions` | 開始（202） |
+| `GET` | `/api/sessions` | 一覧 |
+| `GET` | `/api/sessions/{id}` | 状態・進捗 |
+| `POST` | `/api/sessions/{id}/heartbeat` | TTL 延長 |
+| `DELETE` | `/api/sessions/{id}` | 終了（202） |
+| `POST` | `/api/reap` | 孤児削除 |
+| `GET` | `/api/health` | ヘルス |
 
-### 管理ページ
-
-`https://admin.example.com/`（Access ログイン後）。表示は 5〜15 秒ごとに更新。IP はここで確認できる。
-
-## 6. トラブルシュート
+## 8. トラブルシュート
 
 | 症状 | 確認 | 対処 |
 |---|---|---|
-| `config-check` で環境変数エラー | `env` の secret 名 | `/etc/conoha-port-gate/env` を修正 |
-| セッションが `failed` | `systemctl status` とログ | `error` を確認。ConoHa のクォータ/API 制限を疑う |
-| 起動するが接続できない | SG 一覧、ufw、rathole | `conoha-port-gate cloud-init` の出力と ConoHa コンソールを比較 |
-| DNS が古い IP | `dig server.example.com` | TTL 60 秒待つ。管理ページの IP へ直結 |
-| 孤児が残る | `conoha-port-gate status` / ConoHa コンソール | `reap`。改善しなければログ |
-| 管理ページが見えない | `systemctl status cloudflared`、Access | Tunnel と ingress を確認 |
-| 課金が止まらない | ConoHa の VPS/ボリューム一覧 | サーバー・ボリューム・SG を手動削除 |
+| 512MB が選べない | OS が Ubuntu になっていないか | Debian 13 を選ぶ。Ubuntu は 1GB 以上 |
+| ログインすると契約ページへ飛ぶ | 有効な VPS 契約がない | 初回だけ 1 台契約する |
+| API メニューがない | バージョンが 2.0 / WING にログインしていないか | 左下「バージョン切替」で 3.0、上部メニューが VPS か確認 |
+| API 認証に失敗する | API ユーザー名とパスワードか | アカウントのパスワードではなく API ユーザーのパスワード |
+| image / flavor が見つからない | テンプレート名が違う | `conoha.image` / `conoha.flavor` を実際の名前に変更 |
+| 起動するが接続できない | SG / ufw / rathole | ConoHa の SG、`cpg status`、`journalctl -u conoha-port-gate` |
+| DNS が古い | TTL 60 秒 | 待つ。管理ページの IP へ直接接続 |
+| 管理ページが見えない | cloudflared / Access | `systemctl status cloudflared`、ingress、Access ポリシー |
+| 課金が止まらない | VPS / ボリューム / IP | サーバー・ボリューム・SG を手動削除。`cpg reap` |
 
 ログ:
 
@@ -159,34 +323,12 @@ journalctl -u conoha-port-gate -f
 journalctl -u cloudflared -f
 ```
 
-DB:
+## 9. 初回チェックリスト
 
-```bash
-sqlite3 /var/lib/conoha-port-gate/conoha-port-gate.db 'select id,profile,state,step,error from sessions order by created_at desc limit 20;'
-```
-
-## 7. 初回に確認する項目
-
-1. `volume_type` の実値（`ConoHa /volumes/types`）
-2. フレーバー名・イメージ名（部分一致で解決できるか）
-3. SG ルール作成直後に接続できるか（反映遅延）
-4. サーバー削除→ボリューム削除が 409 にならないか
-5. cloud-init ログ（`/var/log/cloud-init-output.log` をコンソールで確認）
-6. rathole の UDP サービス（Bedrock）が通るか
-7. Cloudflare API のレート制限（連続作成時）
-8. ネームタグの最大文字数
-
-## 8. 付録: 他プロバイダ
-
-| プロバイダ | 国内 | 1GB 級 | 停止時 | 備考 |
-|---|---|---|---|---|
-| ConoHa VPS | ○ | 1.9 円/h（512MB 1.3 円） | 課金継続 → 削除 | 本ツールの既定 |
-| Vultr | 東京/大阪 | $0.007/h ≈ 1.05 円 | destroy まで課金 | API が簡潔 |
-| Linode | 東京/大阪 | $0.0075/h ≈ 1.1 円 | 削除まで課金 | API が簡潔 |
-| UpCloud | 東京 | €5〜7/月 | Flexible は CPU/RAM 停止 | 要確認 |
-| AWS Lightsail | 東京 | $7/月 ≈ 1.4 円/h | 削除まで課金 | 固定 IP 込み |
-| AWS EC2 / GCP | 東京/大阪 | 秒課金 | 停止で disk/IP 課金 | 構成が重い |
-| Oracle Always Free | 東京/大阪 | 0 円（2 OCPU/12GB） | — | 容量・停止リスク |
-| Cloudflare Tunnel | — | 0 円 | — | HTTP/SSH 向け |
-
-どのプロバイダでも「停止では課金が止まらない」ものが多い。待機 0 円は削除が条件。
+- [ ] `cpg config-check` が通る
+- [ ] `cpg up` で 120 秒以内に `active` になる
+- [ ] `mc.example.com:25565` に接続できる
+- [ ] 許可していない IP からは接続できない
+- [ ] `cpg down` 後、ConoHa の VPS / ボリューム / SG が 0 になる
+- [ ] `server.example.com` が `192.0.2.1` を返す
+- [ ] 翌月の請求が 0 円（ドメイン除く）
