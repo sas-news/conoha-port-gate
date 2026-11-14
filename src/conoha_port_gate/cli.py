@@ -27,7 +27,12 @@ def _resolve_config(value: str | None) -> Path:
     env = os.environ.get("CONOHA_PORT_GATE_CONFIG")
     if env:
         return Path(env).expanduser()
-    for candidate in (Path("config.yaml"), Path("/etc/conoha-port-gate/config.yaml")):
+    candidates = (
+        Path("config.yaml"),
+        Path.home() / ".config" / "conoha-port-gate" / "config.yaml",
+        Path("/etc/conoha-port-gate/config.yaml"),
+    )
+    for candidate in candidates:
         if candidate.exists():
             return candidate
     return Path("config.yaml")
@@ -216,7 +221,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--config",
         default=None,
-        help="config file (default: $CONOHA_PORT_GATE_CONFIG, ./config.yaml, /etc/conoha-port-gate/config.yaml)",
+        help="config file (default: $CONOHA_PORT_GATE_CONFIG, ./config.yaml, ~/.config/conoha-port-gate/config.yaml, /etc/conoha-port-gate/config.yaml)",
     )
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--config", default=argparse.SUPPRESS, help="config file")

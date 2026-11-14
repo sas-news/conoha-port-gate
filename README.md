@@ -62,7 +62,8 @@ ConoHa VPS を必要なときだけ作り、指定したポートだけを開け
 ```bash
 uv tool install .
 uv tool update-shell   # PATH を設定（反映にはシェル再起動）
-cp config.example.yaml config.yaml
+mkdir -p ~/.config/conoha-port-gate
+cp config.example.yaml ~/.config/conoha-port-gate/config.yaml
 ```
 
 リポジトリ内で開発する場合:
@@ -83,13 +84,17 @@ cp config.example.yaml config.yaml
 
 ## 初期設定
 
-1. `config.yaml` を編集する。最低限、`conoha`（テナント ID、API ユーザー、フレーバー、イメージ）と `cloudflare`（ゾーン、正規ホスト名）を設定する。`config.example.yaml` は 512MB + Debian 13 が既定。1GB 以上で Ubuntu を使う場合は `flavor` / `image` / `volume_size_gb` / `hourly_yen` / `monthly_cap_yen` を変更する。
-2. 環境変数を設定する。
+1. 設定ファイルを編集する（グローバルインストールなら `~/.config/conoha-port-gate/config.yaml`、リポジトリ内なら `./config.yaml`）。最低限、`conoha`（テナント ID、API ユーザー、フレーバー、イメージ）と `cloudflare`（ゾーン、正規ホスト名）を設定する。`config.example.yaml` は 512MB + Debian 13 が既定。1GB 以上で Ubuntu を使う場合は `flavor` / `image` / `volume_size_gb` / `hourly_yen` / `monthly_cap_yen` を変更する。
+2. 環境変数を設定する。常駐なら `~/.config/conoha-port-gate/env` に 600 で置き、`set -a; source ...; set +a` で読み込む。
 
 ```bash
-export CONOHA_API_PASSWORD='...'
-export CLOUDFLARE_API_TOKEN='...'
-export RATHOLE_TOKEN="$(openssl rand -hex 32)"
+mkdir -p ~/.config/conoha-port-gate
+install -m 600 /dev/null ~/.config/conoha-port-gate/env
+editor ~/.config/conoha-port-gate/env
+# CONOHA_API_PASSWORD=...
+# CLOUDFLARE_API_TOKEN=...
+# RATHOLE_TOKEN=...（32 バイト以上のランダム）
+set -a; source ~/.config/conoha-port-gate/env; set +a
 ```
 
 3. 設定を検証する。
@@ -180,7 +185,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 ## コマンド
 
 `cpg` は `conoha-port-gate` の短縮エイリアス。どちらでも同じように動く。`uv tool install .` していない開発時は `uv run cpg ...`。
-`--config` は省略可能（`$CONOHA_PORT_GATE_CONFIG` → `./config.yaml` → `/etc/conoha-port-gate/config.yaml` の順で探す）。
+`--config` は省略可能（`$CONOHA_PORT_GATE_CONFIG` → `./config.yaml` → `~/.config/conoha-port-gate/config.yaml` → `/etc/conoha-port-gate/config.yaml` の順で探す）。
 
 | コマンド | 内容 |
 |---|---|
@@ -202,7 +207,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 - `server.max_sessions`: 同時セッション数。A レコード 1 本の束ねモードは 1 を推奨
 - `defaults.home_ip`: 空なら起動時に `api.ipify.org` で検出
 - `defaults.relay_public`: rathole 制御ポートを全公開する場合のみ true
-- 設定ファイルの場所: `--config`、`CONOHA_PORT_GATE_CONFIG`、`./config.yaml`、`/etc/conoha-port-gate/config.yaml` の順
+- 設定ファイルの場所: `--config`、`CONOHA_PORT_GATE_CONFIG`、`./config.yaml`、`~/.config/conoha-port-gate/config.yaml`、`/etc/conoha-port-gate/config.yaml` の順
 - `profiles.*.services[].public`: `0.0.0.0/0` を開ける場合に必須
 
 ## セキュリティ既定値
