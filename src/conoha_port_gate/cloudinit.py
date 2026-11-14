@@ -77,7 +77,7 @@ def render_user_data(
     server_toml = render_server_toml(cfg, profile)
 
     runcmd: list[str] = [
-        "command -v ufw >/dev/null || (apt-get update && apt-get install -y ufw)",
+        "command -v curl >/dev/null && command -v ufw >/dev/null || (apt-get update && apt-get install -y curl ufw)",
         "curl -fsSL -o /tmp/rathole.zip " + cfg.rathole.download_url,
     ]
     if cfg.rathole.sha256:

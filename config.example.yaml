@@ -6,13 +6,15 @@ conoha:
   tenant_id: "TENANT_ID"
   api_user: "API_USER"
   api_password: "${CONOHA_API_PASSWORD}"
-  flavor: "1gb"                 # flavor name/ID substring
-  image: "Ubuntu 24.04"         # image name substring
+  # 512MB プランは Ubuntu 22.04 以降が選べないため Debian を使う。
+  # 1GB 以上なら Ubuntu 24.04 / volume_size_gb: 100 / hourly 1.9 / cap 1065 に変更。
+  flavor: "512mb"               # flavor name/ID substring
+  image: "Debian 12"            # image name substring
   volume_type: ""               # empty = auto detect
-  volume_size_gb: 100
+  volume_size_gb: 30
   key_name: ""                  # registered SSH key name (optional)
-  hourly_yen: 1.9               # for cost display
-  monthly_cap_yen: 1065
+  hourly_yen: 1.3               # for cost display
+  monthly_cap_yen: 751
 
 cloudflare:
   api_token: "${CLOUDFLARE_API_TOKEN}"

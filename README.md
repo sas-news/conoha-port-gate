@@ -11,11 +11,17 @@ ConoHa VPS を必要なときだけ作り、指定したポートだけを開け
 
 ### ConoHa VPS
 
-- ConoHa VPS 3.0 のアカウント
-- API ユーザー（コントロールパネル → API で作成）
-- テナント ID とリージョン（例: `c3j1`）
-- API サブユーザーのロール: `gmo-compute` / `gmo-network` / `gmo-volume`（イメージ参照に `gmo-image`）
-- 使うフレーバー名とイメージ名（例: `1gb`、`Ubuntu 24.04`）
+- ConoHa VPS 3.0 のアカウントと、**1 台以上の VPS 契約**
+  - API メニューは VPS 契約後にコントロールパネルへ表示される。初回だけ手動で 1 台契約する
+  - 初回 VPS は API ユーザー作成後に削除してよい（API で一覧が取れることを確認してから）
+  - コントロールパネル左下の「バージョン切替」で **Ver.3.0** を選ぶ
+- API ユーザー（コントロールパネル上部「VPS」→ 左メニュー「API」→「+ ユーザー」）
+  - API ユーザーは 1 アカウント 1 つ。パスワードを設定する
+  - 「API情報」からテナント ID とリージョン（例: `c3j1`）を控える
+  - API ユーザーは全サービス操作権限を持つ（権限は変更できない）
+- 使うフレーバー名とイメージ名
+  - 512MB: **Debian 12**（Ubuntu 22.04 以降は 512MB で選べない）
+  - 1GB 以上: Ubuntu 24.04 も可
 - ブートボリュームの `volume_type`（分からなければ空で自動選択）
 - SSH で入る場合のみ、登録済みの SSH キーペア名
 
@@ -77,7 +83,7 @@ cp config.example.yaml config.yaml
 
 ## 初期設定
 
-1. `config.yaml` を編集する。最低限、`conoha`（テナント ID、API ユーザー、フレーバー、イメージ）と `cloudflare`（ゾーン、正規ホスト名）を設定する。
+1. `config.yaml` を編集する。最低限、`conoha`（テナント ID、API ユーザー、フレーバー、イメージ）と `cloudflare`（ゾーン、正規ホスト名）を設定する。`config.example.yaml` は 512MB + Debian 12 が既定。1GB 以上で Ubuntu を使う場合は `flavor` / `image` / `volume_size_gb` / `hourly_yen` / `monthly_cap_yen` を変更する。
 2. 環境変数を設定する。
 
 ```bash
