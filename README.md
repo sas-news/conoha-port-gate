@@ -316,3 +316,4 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 
 - [docs/design.md](docs/design.md)
 - [docs/operations.md](docs/operations.md)
+- [docs/admin-ui.md](docs/admin-ui.md) — 管理 UI の設計思想・仕様
