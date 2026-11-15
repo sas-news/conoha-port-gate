@@ -160,5 +160,35 @@ def render_user_data(
     return body
 
 
+def render_client_toml(cfg: Config, services: list, remote_addr: str) -> str:
+    lines = [
+        "[client]",
+        f'remote_addr = {_toml_string(remote_addr)}',
+        f"default_token = {_toml_string(cfg.rathole.token)}",
+        "",
+        "[client.transport]",
+    ]
+    if cfg.rathole.noise_public_key:
+        lines.extend(
+            [
+                'type = "noise"',
+                "",
+                "[client.transport.noise]",
+                'pattern = "Noise_NK_25519_ChaChaPoly_BLAKE2s"',
+                f"remote_public_key = {_toml_string(cfg.rathole.noise_public_key)}",
+            ]
+        )
+    else:
+        lines.append('type = "tcp"')
+    lines.append("")
+    for service in services:
+        lines.append(f"[client.services.{service.name}]")
+        lines.append(f"local_addr = {_toml_string(service.local_addr)}")
+        if service.protocol == "udp":
+            lines.append('type = "udp"')
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def encode_user_data(user_data: str) -> str:
     return base64.b64encode(user_data.encode("utf-8")).decode("ascii")

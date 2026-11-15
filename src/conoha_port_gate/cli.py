@@ -120,6 +120,19 @@ def cmd_up(args: argparse.Namespace) -> int:
         overrides.setdefault(name, {})["allow"] = [
             item.strip() for item in value.split(",") if item.strip()
         ]
+    for spec in args.add or []:
+        name, _, value = spec.partition("=")
+        host, _, port_text = value.rpartition(":")
+        if not host or not port_text.isdigit():
+            raise SystemExit(f"--add must be SERVICE=HOST:PORT: {spec!r}")
+        overrides.setdefault(name, {}).update(
+            {"local_addr": value, "port": int(port_text)}
+        )
+    for spec in args.add_proto or []:
+        name, _, value = spec.partition("=")
+        overrides.setdefault(name, {})["protocol"] = value
+    for spec in args.public or []:
+        overrides.setdefault(spec, {})["public"] = True
     body: dict[str, Any] = {
         "profile": args.profile,
         "ttl_minutes": args.ttl,
@@ -223,29 +236,27 @@ def cmd_cloud_init(args: argparse.Namespace) -> int:
 
 def cmd_client_config(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
+    if args.session:
+        url = _base_url(cfg) + f"/api/sessions/{args.session}/client-config"
+        try:
+            with httpx.Client(timeout=30) as client:
+                resp = client.get(url)
+        except httpx.HTTPError as exc:
+            raise SystemExit(f"API error: {exc}") from exc
+        if resp.status_code >= 400:
+            raise SystemExit(f"API error {resp.status_code}: {resp.text}")
+        print(resp.text, end="")
+        return 0
     profile = cfg.profiles.get(args.profile)
     if profile is None:
         raise SystemExit(f"unknown profile: {args.profile}")
-    lines = [
-        "[client]",
-        f'remote_addr = "{profile.host}:{cfg.rathole.control_port}"',
-        f"default_token = {json.dumps(cfg.rathole.token)}",
-        "",
-        "[client.transport]",
-        'type = "noise"',
-        "",
-        "[client.transport.noise]",
-        'pattern = "Noise_NK_25519_ChaChaPoly_BLAKE2s"',
-        f"remote_public_key = {json.dumps(cfg.rathole.noise_public_key)}" if cfg.rathole.noise_public_key else "",
-        "",
-    ]
-    for service in profile.services:
-        lines.append(f"[client.services.{service.name}]")
-        lines.append(f'local_addr = "{service.local_addr}"')
-        if service.protocol == "udp":
-            lines.append('type = "udp"')
-        lines.append("")
-    print("\n".join(lines).rstrip())
+    print(
+        cloudinit.render_client_toml(
+            cfg,
+            profile.services,
+            f"{profile.host}:{cfg.rathole.control_port}",
+        )
+    )
     return 0
 
 
@@ -294,6 +305,24 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SERVICE=CIDR[,CIDR]",
         help="許可 CIDR を上書き（例: minecraft=203.0.113.0/24）",
     )
+    p.add_argument(
+        "--add",
+        action="append",
+        metavar="SERVICE=HOST:PORT",
+        help="新しいサービスを追加（例: voice=127.0.0.1:2456）",
+    )
+    p.add_argument(
+        "--add-proto",
+        action="append",
+        metavar="SERVICE=tcp|udp",
+        help="追加サービスのプロトコル（既定 tcp）",
+    )
+    p.add_argument(
+        "--public",
+        action="append",
+        metavar="SERVICE",
+        help="0.0.0.0/0 を許可するサービス（--allow と併用）",
+    )
     p.set_defaults(func=cmd_up)
 
     p = sub.add_parser("down", parents=[common], help="close session(s)")
@@ -316,7 +345,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_cloud_init)
 
     p = sub.add_parser("client-config", parents=[common], help="render rathole client config")
-    p.add_argument("profile")
+    p.add_argument("profile", nargs="?")
+    p.add_argument("--session", help="active session ID (include ad-hoc services)")
     p.set_defaults(func=cmd_client_config)
 
     p = sub.add_parser("init-db", parents=[common], help="initialize sqlite database")

@@ -6,11 +6,14 @@ import html
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from fastapi import FastAPI, Form, Header, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
+
+from . import cloudinit
 
 from .cloudflare import CloudflareDNS, CloudflareError
 from .conoha import ConoHaClient, ConoHaError
@@ -125,6 +128,17 @@ def create_app(cfg: Config, db_path: str | Path = "conoha_port_gate.db") -> Fast
         session = await manager.extend(session_id, body.extend_minutes)
         return manager.public(session)
 
+    @app.get("/api/sessions/{session_id}/client-config", response_class=PlainTextResponse)
+    async def session_client_config(session_id: str):
+        session = store.get(session_id)
+        if session is None:
+            raise SessionNotFound(f"session not found: {session_id}")
+        services = [SimpleNamespace(**item) for item in session.get("services") or []]
+        host = session.get("host") or cfg.cloudflare.canonical
+        return cloudinit.render_client_toml(
+            cfg, services, f"{host}:{cfg.rathole.control_port}"
+        )
+
     @app.delete("/api/sessions/{session_id}", status_code=202)
     async def close_session(session_id: str):
         session = await manager.close(session_id)
@@ -133,6 +147,29 @@ def create_app(cfg: Config, db_path: str | Path = "conoha_port_gate.db") -> Fast
     @app.post("/api/reap")
     async def reap():
         return await manager.reap_orphans()
+
+    @app.get("/api/profiles")
+    async def profiles():
+        return {
+            "profiles": {
+                name: {
+                    "host": profile.host,
+                    "ttlMinutes": profile.ttl_minutes,
+                    "services": [
+                        {
+                            "name": service.name,
+                            "protocol": service.protocol,
+                            "port": service.port,
+                            "localAddr": service.local_addr,
+                            "allow": list(service.allow),
+                            "public": service.public,
+                        }
+                        for service in profile.services
+                    ],
+                }
+                for name, profile in cfg.profiles.items()
+            }
+        }
 
     @app.get("/api/health")
     async def health():
@@ -181,6 +218,32 @@ def create_app(cfg: Config, db_path: str | Path = "conoha_port_gate.db") -> Fast
                     item["allow"] = [part.strip() for part in allow.split(",") if part.strip()]
                 item["public"] = f"public_{service.name}" in form
                 overrides[service.name] = item
+
+        new_names = [str(v) for v in form.getlist("new_name")]
+        new_protocols = [str(v) for v in form.getlist("new_protocol")]
+        new_ports = [str(v) for v in form.getlist("new_port")]
+        new_locals = [str(v) for v in form.getlist("new_local")]
+        new_allows = [str(v) for v in form.getlist("new_allow")]
+        new_publics = [str(v) for v in form.getlist("new_public")]
+        for index, name in enumerate(new_names):
+            name = name.strip()
+            if not name:
+                continue
+            try:
+                port = int(new_ports[index]) if index < len(new_ports) else 0
+            except ValueError:
+                continue
+            overrides[name] = {
+                "protocol": new_protocols[index] if index < len(new_protocols) else "tcp",
+                "port": port,
+                "local_addr": new_locals[index] if index < len(new_locals) else "",
+                "allow": [
+                    part.strip()
+                    for part in (new_allows[index] if index < len(new_allows) else "").split(",")
+                    if part.strip()
+                ],
+                "public": index < len(new_publics) and new_publics[index] == "1",
+            }
         try:
             await manager.open(
                 profile_name,
@@ -231,6 +294,7 @@ def _render_page(cfg: Config, manager: SessionManager, message: str) -> str:
             f"<td>{html.escape(session.get('ip') or '-')}</td>"
             f"<td>{minutes} 分</td>"
             f"<td>{session['estimatedCostYen']} 円</td>"
+            f"<td><a href='/api/sessions/{html.escape(session['id'])}/client-config' target='_blank'>client.toml</a></td>"
             "<td><form method='post' action='/admin/close/"
             + html.escape(session["id"])
             + "'><button type='submit'>閉じる</button></form></td>"
@@ -238,7 +302,7 @@ def _render_page(cfg: Config, manager: SessionManager, message: str) -> str:
         )
     if not rows:
         rows.append(
-            "<tr><td colspan='9' class='muted'>セッションはありません</td></tr>"
+            "<tr><td colspan='10' class='muted'>セッションはありません</td></tr>"
         )
 
     options = "".join(
@@ -277,7 +341,15 @@ def _render_page(cfg: Config, manager: SessionManager, message: str) -> str:
             "</div>"
             "<table class='edit'><thead><tr><th>service</th><th>proto</th><th>公開ポート</th>"
             "<th>転送先 (host:port)</th><th>許可 CIDR</th><th>public</th></tr></thead>"
-            f"<tbody>{''.join(service_rows)}</tbody></table>"
+            f"<tbody>{''.join(service_rows)}<tr class='new-template' style='display:none'>"
+            "<td><input name='new_name' placeholder='例: voice' pattern='[a-z0-9-]{1,32}'></td>"
+            "<td><select name='new_protocol'><option value='tcp'>tcp</option><option value='udp'>udp</option></select></td>"
+            "<td><input type='number' min='1' max='65535' name='new_port'></td>"
+            "<td><input name='new_local' placeholder='127.0.0.1:2456'></td>"
+            "<td><input name='new_allow' placeholder='0.0.0.0/0 または 203.0.113.7/32'></td>"
+            "<td><select name='new_public'><option value=''>no</option><option value='1'>yes</option></select></td>"
+            "</tr></tbody></table>"
+            "<button type='button' class='add-row' onclick='addServiceRow(this)'>サービスを追加</button>"
             "<p class='meta'>public は 0.0.0.0/0 を許可する場合に必要。公開ポートを変えた場合、"
             "自宅側 rathole の設定も合わせてください（<code>cpg client-config</code>）。</p>"
             "</form></details>"
@@ -328,11 +400,22 @@ button {{ padding: .4rem .8rem; cursor: pointer; }}
 </form>
 </div>
 <table>
-<thead><tr><th>profile</th><th>state</th><th>step</th><th>進捗</th><th>host</th><th>IP</th><th>残り</th><th>概算</th><th></th></tr></thead>
+<thead><tr><th>profile</th><th>state</th><th>step</th><th>進捗</th><th>host</th><th>IP</th><th>残り</th><th>概算</th><th>client</th><th></th></tr></thead>
 <tbody>{''.join(rows)}</tbody>
 </table>
 <h2 style="font-size:1rem">詳細設定</h2>
 {''.join(details)}
 <p class="meta">表示は {refresh} 秒ごとに更新。API は localhost のみ。VPS は TTL で自動削除されます。</p>
+<script>
+function addServiceRow(button) {{
+  const form = button.closest('form');
+  const table = form.querySelector('table.edit tbody');
+  const template = table.querySelector('tr.new-template');
+  const row = template.cloneNode(true);
+  row.classList.remove('new-template');
+  row.style.display = '';
+  table.appendChild(row);
+}}
+</script>
 </body>
 </html>"""

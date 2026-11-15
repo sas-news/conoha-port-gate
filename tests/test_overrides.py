@@ -70,7 +70,18 @@ def test_override_allow_requires_public(tmp_path, monkeypatch):
         )
 
 
-def test_unknown_service(tmp_path, monkeypatch):
+def test_add_new_service(tmp_path, monkeypatch):
     cfg = make_config(tmp_path, monkeypatch)
-    with pytest.raises(ConfigError, match="unknown service"):
-        apply_service_overrides(cfg.profiles["mc"], {"nope": {"port": 1234}})
+    profile = apply_service_overrides(
+        cfg.profiles["mc"],
+        {
+            "nope": {
+                "protocol": "tcp",
+                "port": 1234,
+                "local_addr": "127.0.0.1:1234",
+                "allow": ["0.0.0.0/0"],
+                "public": True,
+            }
+        },
+    )
+    assert any(s.name == "nope" and s.port == 1234 for s in profile.services)

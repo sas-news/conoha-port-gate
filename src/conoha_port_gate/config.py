@@ -254,11 +254,6 @@ def apply_service_overrides(
     profile: Profile, overrides: dict[str, dict[str, Any]]
 ) -> Profile:
     """Return a copy of profile with per-service overrides applied."""
-    known = {service.name for service in profile.services}
-    unknown = set(overrides) - known
-    if unknown:
-        raise ConfigError(f"unknown service(s): {sorted(unknown)}")
-
     services: list[Service] = []
     for index, service in enumerate(profile.services):
         override = overrides.get(service.name) or {}
@@ -272,6 +267,21 @@ def apply_service_overrides(
             "public": override.get("public", service.public),
         }
         services.append(_service(raw, profile.name, index))
+
+    known = {service.name for service in services}
+    for name, override in overrides.items():
+        if name in known:
+            continue
+        raw = {
+            "name": name,
+            "protocol": override.get("protocol", "tcp"),
+            "port": override.get("port"),
+            "local_addr": override.get("local_addr"),
+            "allow": override.get("allow", []),
+            "allow_from_client_ip": override.get("allow_from_client_ip", False),
+            "public": override.get("public", False),
+        }
+        services.append(_service(raw, profile.name, len(services)))
     return Profile(
         name=profile.name,
         host=profile.host,

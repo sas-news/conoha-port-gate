@@ -140,8 +140,10 @@ Tailscale なら `https://<machine>.<tailnet>.ts.net:8445/`、Cloudflare Tunnel 
   - プロトコル（tcp / udp）
   - 許可 CIDR（カンマ区切り）
   - public（`0.0.0.0/0` を許可する場合に必要）
+  - **サービスを追加**（`voice=127.0.0.1:2456` のような新しいポート）
 
-公開ポートや転送先を変えた場合、自宅側の rathole クライアント設定も合わせてください（`cpg client-config` で生成し直す）。
+公開ポート・転送先・サービスを変えた場合、セッションの `client.toml` は
+管理ページの「client.toml」リンク、または `cpg client-config --session <id>` で取得できます。
 
 ## 使い方
 
@@ -162,7 +164,21 @@ cpg up mc --ttl 120 --wait \
   --allow minecraft=0.0.0.0/0
 ```
 
-`--port` / `--local` / `--allow` は `SERVICE=値` で指定する。
+`--port` / `--local` / `--allow` は `SERVICE=値` で指定する。新しいサービスを足す場合:
+
+```bash
+cpg up mc --ttl 120 --wait \
+  --add voice=127.0.0.1:2456 \
+  --port voice=2456 \
+  --allow voice=0.0.0.0/0 \
+  --public voice
+```
+
+セッションに追加したサービス込みのクライアント設定:
+
+```bash
+cpg client-config --session <session-id>
+```
 
 ### 状態を見る
 

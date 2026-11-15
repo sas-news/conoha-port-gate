@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     volume_id TEXT,
     sg_id TEXT,
     rule_ids TEXT NOT NULL DEFAULT '[]',
+    services TEXT NOT NULL DEFAULT '[]',
     host TEXT,
     ip TEXT,
     created_at REAL NOT NULL,
@@ -41,6 +42,7 @@ UPDATABLE = {
     "volume_id",
     "sg_id",
     "rule_ids",
+    "services",
     "host",
     "ip",
     "expires_at",
@@ -55,6 +57,13 @@ class Store:
         self._db.row_factory = sqlite3.Row
         with self._lock:
             self._db.executescript(SCHEMA)
+            columns = {
+                row[1] for row in self._db.execute("PRAGMA table_info(sessions)")
+            }
+            if "services" not in columns:
+                self._db.execute(
+                    "ALTER TABLE sessions ADD COLUMN services TEXT NOT NULL DEFAULT '[]'"
+                )
             self._db.commit()
 
     def close(self) -> None:
@@ -67,6 +76,7 @@ class Store:
             return None
         data = dict(row)
         data["rule_ids"] = json.loads(data.get("rule_ids") or "[]")
+        data["services"] = json.loads(data.get("services") or "[]")
         return data
 
     def create(self, session: dict[str, Any]) -> None:
@@ -74,9 +84,9 @@ class Store:
             self._db.execute(
                 """INSERT INTO sessions
                 (id, profile, state, step, progress, server_id, volume_id, sg_id,
-                 rule_ids, host, ip, created_at, updated_at, expires_at, error,
-                 idempotency_key)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                 rule_ids, services, host, ip, created_at, updated_at, expires_at,
+                 error, idempotency_key)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     session["id"],
                     session["profile"],
@@ -87,6 +97,7 @@ class Store:
                     session.get("volume_id"),
                     session.get("sg_id"),
                     json.dumps(session.get("rule_ids", [])),
+                    json.dumps(session.get("services", [])),
                     session.get("host"),
                     session.get("ip"),
                     session["created_at"],
@@ -106,6 +117,8 @@ class Store:
             return
         if "rule_ids" in fields:
             fields["rule_ids"] = json.dumps(fields["rule_ids"])
+        if "services" in fields:
+            fields["services"] = json.dumps(fields["services"])
         fields["updated_at"] = time.time()
         columns = ", ".join(f"{key} = ?" for key in fields)
         values = list(fields.values()) + [session_id]

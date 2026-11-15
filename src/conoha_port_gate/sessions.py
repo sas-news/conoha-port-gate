@@ -161,6 +161,17 @@ class SessionManager:
                 "step": "queued",
                 "progress": 0,
                 "host": profile.host,
+                "services": [
+                    {
+                        "name": service.name,
+                        "protocol": service.protocol,
+                        "port": service.port,
+                        "local_addr": service.local_addr,
+                        "allow": list(service.allow),
+                        "public": service.public,
+                    }
+                    for service in profile.services
+                ],
                 "created_at": now,
                 "updated_at": now,
                 "expires_at": expires,
@@ -237,6 +248,7 @@ class SessionManager:
             "state": session["state"],
             "step": session["step"],
             "progress": session["progress"],
+            "services": session.get("services") or [],
             "host": session.get("host") or (ttl.host if ttl else None),
             "ip": session.get("ip"),
             "expiresAt": _iso(session["expires_at"]),
