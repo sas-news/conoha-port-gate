@@ -108,12 +108,27 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 def cmd_up(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
-    session = _request(
-        cfg,
-        "POST",
-        "/api/sessions",
-        json_body={"profile": args.profile, "ttl_minutes": args.ttl},
-    )
+    overrides: dict[str, dict[str, Any]] = {}
+    for spec in args.port or []:
+        name, _, value = spec.partition("=")
+        overrides.setdefault(name, {})["port"] = int(value)
+    for spec in args.local or []:
+        name, _, value = spec.partition("=")
+        overrides.setdefault(name, {})["local_addr"] = value
+    for spec in args.allow or []:
+        name, _, value = spec.partition("=")
+        overrides.setdefault(name, {})["allow"] = [
+            item.strip() for item in value.split(",") if item.strip()
+        ]
+    body: dict[str, Any] = {
+        "profile": args.profile,
+        "ttl_minutes": args.ttl,
+    }
+    if overrides:
+        body["overrides"] = [
+            {"name": name, **values} for name, values in overrides.items()
+        ]
+    session = _request(cfg, "POST", "/api/sessions", json_body=body)
     if args.json:
         print(json.dumps(session, ensure_ascii=False, indent=2))
         return 0
@@ -261,6 +276,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--wait", action="store_true")
     p.add_argument("--timeout", type=int, default=300)
     p.add_argument("--json", action="store_true")
+    p.add_argument(
+        "--port",
+        action="append",
+        metavar="SERVICE=PORT",
+        help="公開ポートを上書き（例: minecraft=25566）",
+    )
+    p.add_argument(
+        "--local",
+        action="append",
+        metavar="SERVICE=HOST:PORT",
+        help="転送先を上書き（例: minecraft=127.0.0.1:25570）",
+    )
+    p.add_argument(
+        "--allow",
+        action="append",
+        metavar="SERVICE=CIDR[,CIDR]",
+        help="許可 CIDR を上書き（例: minecraft=203.0.113.0/24）",
+    )
     p.set_defaults(func=cmd_up)
 
     p = sub.add_parser("down", parents=[common], help="close session(s)")

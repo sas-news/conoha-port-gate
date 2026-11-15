@@ -128,6 +128,21 @@ tailscale serve status
 
 `https://<machine>.<tailnet>.ts.net:8445/` で開ける（tailnet 内のみ）。Cloudflare Tunnel を使う場合は `admin.example.com` に向け、Access を設定する（[deploy/cloudflared.yml.example](deploy/cloudflared.yml.example)）。
 
+## 管理ページ
+
+Tailscale なら `https://<machine>.<tailnet>.ts.net:8445/`、Cloudflare Tunnel なら `admin.example.com` で開く。
+
+- 上段の「クイック起動」: プロファイルと TTL だけで開始
+- 下段の「詳細設定」: プロファイルごとに以下を変更して開始できる
+  - TTL
+  - 公開ポート（例: 25565 → 25566）
+  - 転送先（例: `127.0.0.1:25570`）
+  - プロトコル（tcp / udp）
+  - 許可 CIDR（カンマ区切り）
+  - public（`0.0.0.0/0` を許可する場合に必要）
+
+公開ポートや転送先を変えた場合、自宅側の rathole クライアント設定も合わせてください（`cpg client-config` で生成し直す）。
+
 ## 使い方
 
 ### セッションを開く
@@ -137,6 +152,17 @@ cpg up mc --ttl 120 --wait
 ```
 
 `--wait` を付けると `active` になるまで待つ（通常 60〜120 秒）。完了すると接続先と IP が表示される。
+
+公開ポートや転送先を変える場合:
+
+```bash
+cpg up mc --ttl 120 --wait \
+  --port minecraft=25566 \
+  --local minecraft=127.0.0.1:25565 \
+  --allow minecraft=0.0.0.0/0
+```
+
+`--port` / `--local` / `--allow` は `SERVICE=値` で指定する。
 
 ### 状態を見る
 
@@ -216,6 +242,16 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 - `defaults.relay_public`: rathole 制御ポートを全公開する場合のみ true
 - 設定ファイルの場所: `--config`、`CONOHA_PORT_GATE_CONFIG`、`./config.yaml`、`~/.config/conoha-port-gate/config.yaml`、`/etc/conoha-port-gate/config.yaml` の順
 - `profiles.*.services[].public`: `0.0.0.0/0` を開ける場合に必須
+
+## `server.sasnews.dev` の動き
+
+`server.sasnews.dev` は **セッション中だけ VPS の IPv4 を返す A レコード**（TTL 60）。待機中は `192.0.2.1` に戻す。
+
+- セッション中: `server` / `mc` などが VPS の IP を返す
+- セッション終了後: `192.0.2.1` を返す（接続不可）
+- `mc.sasnews.dev` は `server` への CNAME。Minecraft は SRV で 25565 を省略できる
+
+つまり「常に何かが動いている」のではなく、**開いている間だけ名前が現在の VPS を指す**。
 
 ## セキュリティ既定値
 

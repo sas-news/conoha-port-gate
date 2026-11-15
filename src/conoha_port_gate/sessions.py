@@ -16,7 +16,7 @@ import httpx
 from . import cloudinit
 from .cloudflare import CloudflareDNS, CloudflareError
 from .conoha import ConoHaClient, ConoHaError
-from .config import Config, Profile
+from .config import Config, ConfigError, Profile, apply_service_overrides
 from .rules import build_ingress_rules
 from .store import Store
 
@@ -111,10 +111,16 @@ class SessionManager:
         ttl_minutes: int | None = None,
         client_ip: str | None = None,
         idempotency_key: str | None = None,
+        overrides: dict[str, dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         profile = self.cfg.profiles.get(profile_name)
         if profile is None:
             raise SessionError(f"unknown profile: {profile_name}")
+        if overrides:
+            try:
+                profile = apply_service_overrides(profile, overrides)
+            except ConfigError as exc:
+                raise SessionError(str(exc)) from exc
         ttl = int(ttl_minutes or profile.ttl_minutes)
         if not 5 <= ttl <= self.cfg.defaults.max_ttl_minutes:
             raise SessionError(

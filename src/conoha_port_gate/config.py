@@ -250,6 +250,39 @@ def _profile(name: str, raw: dict[str, Any], defaults: Defaults) -> Profile:
     )
 
 
+def apply_service_overrides(
+    profile: Profile, overrides: dict[str, dict[str, Any]]
+) -> Profile:
+    """Return a copy of profile with per-service overrides applied."""
+    known = {service.name for service in profile.services}
+    unknown = set(overrides) - known
+    if unknown:
+        raise ConfigError(f"unknown service(s): {sorted(unknown)}")
+
+    services: list[Service] = []
+    for index, service in enumerate(profile.services):
+        override = overrides.get(service.name) or {}
+        raw: dict[str, Any] = {
+            "name": service.name,
+            "protocol": override.get("protocol", service.protocol),
+            "port": override.get("port", service.port),
+            "local_addr": override.get("local_addr", service.local_addr),
+            "allow": override.get("allow", list(service.allow)),
+            "allow_from_client_ip": service.allow_from_client_ip,
+            "public": override.get("public", service.public),
+        }
+        services.append(_service(raw, profile.name, index))
+    return Profile(
+        name=profile.name,
+        host=profile.host,
+        services=tuple(services),
+        ttl_minutes=profile.ttl_minutes,
+        flavor=profile.flavor,
+        debug_ssh=profile.debug_ssh,
+        ssh_port=profile.ssh_port,
+    )
+
+
 def load_config(path: str | Path) -> Config:
     path = Path(path)
     if not path.exists():

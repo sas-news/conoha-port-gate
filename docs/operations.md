@@ -313,7 +313,17 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 | `POST` | `/api/reap` | 孤児削除 |
 | `GET` | `/api/health` | ヘルス |
 
-## 9. トラブルシュート
+## 9. 管理ページの詳細設定
+
+管理ページの「詳細設定」を開くと、プロファイルごとに TTL・公開ポート・転送先・プロトコル・許可 CIDR・public を変更して開始できる。CLI でも同じ:
+
+```bash
+cpg up mc --ttl 120 --wait --port minecraft=25566 --local minecraft=127.0.0.1:25565
+```
+
+公開ポートを変えた場合、自宅側 rathole の `client.toml` も合わせる。サーバー側は cloud-init が新しいポートで rathole を起動し、SG と nftables も同じポートを許可する。
+
+## 10. トラブルシュート
 
 | 症状 | 確認 | 対処 |
 |---|---|---|
@@ -334,7 +344,7 @@ journalctl -u conoha-port-gate -f
 journalctl -u cloudflared -f
 ```
 
-## 10. 初回チェックリスト
+## 11. 初回チェックリスト
 
 - [ ] `cpg config-check` が通る
 - [ ] `cpg up` で 120 秒以内に `active` になる
