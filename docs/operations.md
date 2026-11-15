@@ -152,8 +152,8 @@ cp config.example.yaml config.yaml
 | `conoha.tenant_id` | API 情報のテナント ID |
 | `conoha.api_user` | API ユーザー名 |
 | `conoha.region` | `c3j1` など |
-| `conoha.flavor` | `512mb`（1GB なら `1gb`） |
-| `conoha.image` | `Debian 13`（1GB 以上で Ubuntu なら `Ubuntu 24.04`） |
+| `conoha.flavor` | `g2l-t-c1m512`（1GB なら `g2l-t-c2m1`） |
+| `conoha.image` | `debian-13.5`（1GB 以上で Ubuntu なら `ubuntu-24.04`） |
 | `conoha.volume_size_gb` | 512MB は 30、1GB 以上は 100 |
 | `conoha.key_name` | SSH キー名（任意） |
 | `cloudflare.zone` | `example.com` |
@@ -176,7 +176,7 @@ CLOUDFLARE_API_TOKEN='Cloudflare の DNS 編集トークン'
 RATHOLE_TOKEN="$(openssl rand -hex 32)"
 ```
 
-リポジトリ内で試すだけなら `export` でもよい。`config.yaml` と `env` は Git にコミットしない。
+`cpg` は起動時に `~/.config/conoha-port-gate/env` を自動で読む（`CONOHA_PORT_GATE_ENV` で変更可）。シェルで `source` する必要はない。systemd では `EnvironmentFile` を使う。`config.yaml` と `env` は Git にコミットしない。
 
 ### 4.4 検証
 
@@ -257,7 +257,18 @@ sudo systemctl enable --now rathole-client
 
 クライアントは `mc.example.com:2333` へ outbound 接続する。DNS はセッション開始時に VPS の IP へ切り替わる。
 
-## 6. 最初のセッション
+## 6. Tailscale で管理ページを見る
+
+`cpg serve` は `127.0.0.1:8787` のまま、Tailscale 経由で自分の端末から見る。
+
+```bash
+tailscale serve --bg --https=8445 http://127.0.0.1:8787
+tailscale serve status
+```
+
+`https://<machine>.<tailnet>.ts.net:8445/` が管理ページ。tailnet 内だけに公開され、Tailscale の ACL で制御される。443/8443/8444 が使用中なら 8445 以降を使う。
+
+## 7. 最初のセッション
 
 ```bash
 cpg up mc --ttl 120 --wait
@@ -279,7 +290,7 @@ cpg down
 
 サーバー・ボリューム・SG・DNS が削除される。TTL 超過も 30 秒ごとのリーパーが削除する。
 
-## 7. Bot / スクリプトから呼ぶ
+## 8. Bot / スクリプトから呼ぶ
 
 `127.0.0.1:8787` の HTTP API を直接叩く。認証はないので localhost のまま使う。
 
@@ -302,7 +313,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 | `POST` | `/api/reap` | 孤児削除 |
 | `GET` | `/api/health` | ヘルス |
 
-## 8. トラブルシュート
+## 9. トラブルシュート
 
 | 症状 | 確認 | 対処 |
 |---|---|---|
@@ -311,7 +322,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 | API メニューがない | バージョンが 2.0 / WING にログインしていないか | 左下「バージョン切替」で 3.0、上部メニューが VPS か確認 |
 | API 認証に失敗する | API ユーザー名とパスワードか | アカウントのパスワードではなく API ユーザーのパスワード |
 | image / flavor が見つからない | テンプレート名が違う | `conoha.image` / `conoha.flavor` を実際の名前に変更 |
-| 起動するが接続できない | SG / ufw / rathole | ConoHa の SG、`cpg status`、`journalctl -u conoha-port-gate` |
+| 起動するが接続できない | SG / ufw / rathole / 接続許可ポート | ConoHa の SG、`cpg status`、`journalctl -u conoha-port-gate`。SSH 以外が全滅する場合は「接続許可ポート」を全て許可にする |
 | DNS が古い | TTL 60 秒 | 待つ。管理ページの IP へ直接接続 |
 | 管理ページが見えない | cloudflared / Access | `systemctl status cloudflared`、ingress、Access ポリシー |
 | 課金が止まらない | VPS / ボリューム / IP | サーバー・ボリューム・SG を手動削除。`cpg reap` |
@@ -323,7 +334,7 @@ journalctl -u conoha-port-gate -f
 journalctl -u cloudflared -f
 ```
 
-## 9. 初回チェックリスト
+## 10. 初回チェックリスト
 
 - [ ] `cpg config-check` が通る
 - [ ] `cpg up` で 120 秒以内に `active` になる

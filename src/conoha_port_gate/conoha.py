@@ -33,7 +33,7 @@ class ConoHaClient:
         self.compute = f"https://compute.{self.region}.conoha.io"
         self.volume = f"https://block-storage.{self.region}.conoha.io"
         self.network = f"https://networking.{self.region}.conoha.io"
-        self.image = f"https://image.{self.region}.conoha.io"
+        self.image = f"https://image-service.{self.region}.conoha.io"
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=15.0))
         self._token: str | None = None
         self._token_expires: float = 0.0
@@ -115,10 +115,11 @@ class ConoHaClient:
             if resp.status_code == 404:
                 raise NotFound("ConoHa resource not found", 404, _safe_body(resp))
             if resp.status_code >= 400:
+                body = _safe_body(resp)
                 raise ConoHaError(
-                    f"ConoHa API error {resp.status_code} on {method} {path}",
+                    f"ConoHa API error {resp.status_code} on {method} {path}: {body}",
                     resp.status_code,
-                    _safe_body(resp),
+                    body,
                 )
             return resp
         raise ConoHaError(f"ConoHa request failed: {last_error}")
@@ -329,15 +330,7 @@ class ConoHaClient:
         server: dict[str, Any] = {
             "flavorRef": flavor_id,
             "adminPass": secrets.token_urlsafe(18),
-            "block_device_mapping_v2": [
-                {
-                    "uuid": volume_id,
-                    "boot_index": 0,
-                    "source_type": "volume",
-                    "destination_type": "volume",
-                    "delete_on_termination": False,
-                }
-            ],
+            "block_device_mapping_v2": [{"uuid": volume_id}],
             "metadata": {"instance_name_tag": name_tag},
             "security_groups": [{"name": sg_name}],
             "user_data": user_data_b64,

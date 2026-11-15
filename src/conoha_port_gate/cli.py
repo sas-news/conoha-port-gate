@@ -38,6 +38,26 @@ def _resolve_config(value: str | None) -> Path:
     return Path("config.yaml")
 
 
+
+def _load_env_file() -> None:
+    """Load ~/.config/conoha-port-gate/env (or $CONOHA_PORT_GATE_ENV)."""
+    override = os.environ.get("CONOHA_PORT_GATE_ENV")
+    path = Path(override).expanduser() if override else Path.home() / ".config" / "conoha-port-gate" / "env"
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if key:
+            os.environ.setdefault(key, value)
+
+
 def _base_url(cfg: Config) -> str:
     host = cfg.server.bind
     if host in ("0.0.0.0", "::"):
@@ -199,6 +219,9 @@ def cmd_client_config(args: argparse.Namespace) -> int:
         "[client.transport]",
         'type = "noise"',
         "",
+        "[client.transport.noise]",
+        'pattern = "Noise_NK_25519_ChaChaPoly_BLAKE2s"',
+        "",
     ]
     for service in profile.services:
         lines.append(f"[client.services.{service.name}]")
@@ -269,6 +292,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _load_env_file()
     parser = build_parser()
     args = parser.parse_args(argv)
     args.config = _resolve_config(getattr(args, "config", None))

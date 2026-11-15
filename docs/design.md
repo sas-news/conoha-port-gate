@@ -83,7 +83,7 @@ flowchart LR
 3. フレーバー・イメージ・ボリュームタイプを解決（キャッシュ）。
 4. `pg-<sid>-sg` を作成。ingress 0 から、プロファイルの各ポート × 許可 CIDR のルールを追加。egress を許可。
 5. `pg-<sid>-vol` を作成し `available` まで待つ。
-6. cloud-init（rathole server + systemd + ufw）を base64 で渡してサーバー作成。ネームタグは `pg:<sid>:<exp>`。
+6. cloud-init（rathole server + systemd + ufw）を base64 で渡してサーバー作成。ネームタグは `pg-<sid>-<exp>`。
 7. `ACTIVE` + 公開 IPv4 までポーリング（最大 300 秒）。
 8. `server.example.com` の A を新 IP に更新。
 9. `active`。失敗時は作成済みリソースを逆順に削除し `failed`。
@@ -99,7 +99,7 @@ flowchart LR
 - `expires_at = 開始 + TTL`（既定 120 分、最大 720 分）。
 - 30 秒ごとに期限切れを `close`。
 - 5 分ごとに孤児を掃除:
-  - ネームタグ `pg:` が期限切れのサーバー
+  - ネームタグ `pg-` が期限切れのサーバー
   - 名前 `pg-` の未使用ボリューム（15 分超）
   - 名前 `pg-` の未使用 SG
 - 制御プレーンが落ちるとリーパーも止まる。systemd で再起動し、最悪でも月額上限（1,065 円）で頭打ち。

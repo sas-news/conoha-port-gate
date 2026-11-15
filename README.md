@@ -85,7 +85,7 @@ cp config.example.yaml config.yaml
 ## 初期設定
 
 1. 設定ファイルを編集する（グローバルインストールなら `~/.config/conoha-port-gate/config.yaml`、リポジトリ内なら `./config.yaml`）。最低限、`conoha`（テナント ID、API ユーザー、フレーバー、イメージ）と `cloudflare`（ゾーン、正規ホスト名）を設定する。`config.example.yaml` は 512MB + Debian 13 が既定。1GB 以上で Ubuntu を使う場合は `flavor` / `image` / `volume_size_gb` / `hourly_yen` / `monthly_cap_yen` を変更する。
-2. 環境変数を設定する。常駐なら `~/.config/conoha-port-gate/env` に 600 で置き、`set -a; source ...; set +a` で読み込む。
+2. 環境変数を `~/.config/conoha-port-gate/env` に 600 で置く。`cpg` は起動時にこのファイルを自動で読む（`CONOHA_PORT_GATE_ENV` でパス変更可）。シェルで `source` する必要はない。
 
 ```bash
 mkdir -p ~/.config/conoha-port-gate
@@ -94,7 +94,6 @@ editor ~/.config/conoha-port-gate/env
 # CONOHA_API_PASSWORD=...
 # CLOUDFLARE_API_TOKEN=...
 # RATHOLE_TOKEN=...（32 バイト以上のランダム）
-set -a; source ~/.config/conoha-port-gate/env; set +a
 ```
 
 3. 設定を検証する。
@@ -119,7 +118,15 @@ cpg client-config mc > client.toml
 cpg serve
 ```
 
-管理ページは `http://127.0.0.1:8787/`。外部公開する場合は Cloudflare Tunnel を `admin.example.com` に向け、Access を設定する（[deploy/cloudflared.yml.example](deploy/cloudflared.yml.example)）。
+管理ページは `http://127.0.0.1:8787/`。
+Tailscale 内から見る場合:
+
+```bash
+tailscale serve --bg --https=8445 http://127.0.0.1:8787
+tailscale serve status
+```
+
+`https://<machine>.<tailnet>.ts.net:8445/` で開ける（tailnet 内のみ）。Cloudflare Tunnel を使う場合は `admin.example.com` に向け、Access を設定する（[deploy/cloudflared.yml.example](deploy/cloudflared.yml.example)）。
 
 ## 使い方
 
@@ -226,6 +233,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 - 1 セッションの作成に 60〜120 秒かかる
 - 束ねモードは同時 1 セッション
 - VPS は自宅 IP を隠すが、DDoS を防ぐものではない
+- ConoHa の「接続許可ポート」が SSH のみの環境では、SG で 25565 などを許可しても外部から接続できない。コントロールパネル → サーバー → ネットワーク情報 → 接続許可ポート で「全て許可」にする（API からの変更方法は未確認）
 
 ## ドキュメント
 

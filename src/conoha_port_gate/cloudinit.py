@@ -24,10 +24,13 @@ def render_server_toml(cfg: Config, profile: Profile) -> str:
         "[server]",
         f'bind_addr = "0.0.0.0:{cfg.rathole.control_port}"',
         f"default_token = {_toml_string(cfg.rathole.token)}",
-        "heartbeat_timeout = 30",
+        "heartbeat_interval = 30",
         "",
         "[server.transport]",
         'type = "noise"',
+        "",
+        "[server.transport.noise]",
+        'pattern = "Noise_NK_25519_ChaChaPoly_BLAKE2s"',
         "",
     ]
     for service in profile.services:
@@ -103,6 +106,9 @@ def render_user_data(
         "#cloud-config",
         "package_update: false",
         "timezone: Asia/Tokyo",
+    ]
+    lines.extend(
+        [
         "write_files:",
         "  - path: /etc/rathole/server.toml",
         '    permissions: "0600"',
@@ -112,7 +118,8 @@ def render_user_data(
         "    content: |",
         _block(_systemd_unit()),
         "runcmd:",
-    ]
+        ]
+    )
     lines.extend(f"  - {json.dumps(cmd)}" for cmd in runcmd)
     body = "\n".join(lines) + "\n"
 

@@ -6,6 +6,7 @@ import asyncio
 import ipaddress
 import logging
 import math
+import re
 import time
 import uuid
 from typing import Any
@@ -18,6 +19,8 @@ from .conoha import ConoHaClient, ConoHaError
 from .config import Config, Profile
 from .rules import build_ingress_rules
 from .store import Store
+
+LEASE_RE = re.compile(r"^pg-([0-9a-f]{8})-(\d+)$")
 
 log = logging.getLogger("conoha_port_gate.sessions")
 
@@ -62,6 +65,19 @@ class SessionManager:
             except SessionError as exc:
                 log.warning("%s", exc)
         log.info("home IP: %s", self.home_ip or "(unknown)")
+        # Reconcile sessions left behind by a previous process.
+        for session in self.store.list(("provisioning", "queued")):
+            log.warning("reconciling interrupted session %s", session["id"])
+            self.store.update(
+                session["id"],
+                state="failed",
+                step="failed",
+                error="control plane restarted during provisioning",
+            )
+            asyncio.create_task(self._destroy(session["id"]))
+        for session in self.store.list(("closing",)):
+            log.warning("resuming teardown for %s", session["id"])
+            asyncio.create_task(self._destroy(session["id"]))
         self._reaper = asyncio.create_task(self._reaper_loop())
 
     async def stop(self) -> None:
@@ -178,7 +194,7 @@ class SessionManager:
         expires = min(session["expires_at"] + minutes * 60, max_expires)
         self.store.update(session_id, expires_at=expires)
         if session.get("server_id"):
-            tag = f"pg:{session_id}:{int(expires)}"
+            tag = f"pg-{session_id}-{int(expires)}"
             try:
                 await self.conoha.update_name_tag(session["server_id"], tag)
             except ConoHaError:
@@ -232,7 +248,7 @@ class SessionManager:
         home_ip: str,
         expires: float,
     ) -> None:
-        tag = f"pg:{session_id}:{int(expires)}"
+        tag = f"pg-{session_id}-{int(expires)}"
         try:
             self.store.update(
                 session_id, state="provisioning", step="resolve", progress=5
@@ -392,16 +408,11 @@ class SessionManager:
 
             for server in servers:
                 tag = str((server.get("metadata") or {}).get("instance_name_tag", ""))
-                if not tag.startswith("pg:"):
+                match = LEASE_RE.match(tag)
+                if not match:
                     continue
-                parts = tag.split(":")
-                if len(parts) != 3:
-                    continue
-                sid, exp_text = parts[1], parts[2]
-                try:
-                    exp = int(exp_text)
-                except ValueError:
-                    continue
+                sid, exp_text = match.group(1), match.group(2)
+                exp = int(exp_text)
                 if exp + 60 > now:
                     continue
                 if sid in sessions:
