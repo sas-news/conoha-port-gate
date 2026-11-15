@@ -38,10 +38,20 @@ class ServiceOverride(BaseModel):
     public: bool | None = None
 
 
+class ServiceSpec(BaseModel):
+    name: str
+    protocol: str
+    port: int
+    local_addr: str
+    allow: list[str] = []
+    public: bool = False
+
+
 class OpenRequest(BaseModel):
     profile: str
     ttl_minutes: int | None = None
     client_ip: str | None = None
+    services: list[ServiceSpec] | None = None
     overrides: list[ServiceOverride] | None = None
 
 
@@ -112,6 +122,9 @@ def create_app(cfg: Config, db_path: str | Path = "conoha_port_gate.db") -> Fast
             client_ip=body.client_ip,
             idempotency_key=idempotency_key,
             overrides=overrides or None,
+            services=[item.model_dump() for item in body.services]
+            if body.services is not None
+            else None,
         )
         return manager.public(session)
 
@@ -196,59 +209,40 @@ def create_app(cfg: Config, db_path: str | Path = "conoha_port_gate.db") -> Fast
         except ValueError:
             ttl = None
         profile = cfg.profiles.get(profile_name)
-        overrides: dict[str, dict[str, Any]] = {}
-        if profile:
-            for service in profile.services:
-                prefix = f"{service.name}_"
-                if f"port_{service.name}" not in form:
-                    continue
-                item: dict[str, Any] = {}
-                try:
-                    item["port"] = int(form.get(f"port_{service.name}") or service.port)
-                except ValueError:
-                    pass
-                local_addr = str(form.get(f"local_{service.name}") or "")
-                if local_addr:
-                    item["local_addr"] = local_addr
-                protocol = str(form.get(f"protocol_{service.name}") or "")
-                if protocol in ("tcp", "udp"):
-                    item["protocol"] = protocol
-                allow = str(form.get(f"allow_{service.name}") or "").strip()
-                if allow:
-                    item["allow"] = [part.strip() for part in allow.split(",") if part.strip()]
-                item["public"] = f"public_{service.name}" in form
-                overrides[service.name] = item
-
-        new_names = [str(v) for v in form.getlist("new_name")]
-        new_protocols = [str(v) for v in form.getlist("new_protocol")]
-        new_ports = [str(v) for v in form.getlist("new_port")]
-        new_locals = [str(v) for v in form.getlist("new_local")]
-        new_allows = [str(v) for v in form.getlist("new_allow")]
-        new_publics = [str(v) for v in form.getlist("new_public")]
-        for index, name in enumerate(new_names):
+        services: list[dict[str, Any]] = []
+        names = [str(v) for v in form.getlist("svc_name")]
+        protocols = [str(v) for v in form.getlist("svc_protocol")]
+        ports = [str(v) for v in form.getlist("svc_port")]
+        locals_ = [str(v) for v in form.getlist("svc_local")]
+        allows = [str(v) for v in form.getlist("svc_allow")]
+        publics = [str(v) for v in form.getlist("svc_public")]
+        for index, name in enumerate(names):
             name = name.strip()
             if not name:
                 continue
             try:
-                port = int(new_ports[index]) if index < len(new_ports) else 0
+                port = int(ports[index]) if index < len(ports) else 0
             except ValueError:
                 continue
-            overrides[name] = {
-                "protocol": new_protocols[index] if index < len(new_protocols) else "tcp",
-                "port": port,
-                "local_addr": new_locals[index] if index < len(new_locals) else "",
-                "allow": [
-                    part.strip()
-                    for part in (new_allows[index] if index < len(new_allows) else "").split(",")
-                    if part.strip()
-                ],
-                "public": index < len(new_publics) and new_publics[index] == "1",
-            }
+            services.append(
+                {
+                    "name": name,
+                    "protocol": protocols[index] if index < len(protocols) else "tcp",
+                    "port": port,
+                    "local_addr": locals_[index] if index < len(locals_) else "",
+                    "allow": [
+                        part.strip()
+                        for part in (allows[index] if index < len(allows) else "").split(",")
+                        if part.strip()
+                    ],
+                    "public": index < len(publics) and publics[index] == "1",
+                }
+            )
         try:
             await manager.open(
                 profile_name,
                 ttl_minutes=ttl,
-                overrides=overrides or None,
+                services=services or None,
             )
             return RedirectResponse("/?msg=opening", status_code=303)
         except (SessionError, ValueError, ConfigError) as exc:
@@ -274,25 +268,28 @@ def _render_page(cfg: Config, manager: SessionManager, message: str) -> str:
         for s in sessions
         if s["state"] in ("queued", "provisioning", "active", "closing")
     ]
-    refresh = (
-        5
-        if any(s["state"] in ("queued", "provisioning") for s in active)
-        else 15
-    )
+    refresh = 5 if any(s["state"] in ("queued", "provisioning") for s in active) else 15
+
+    default_name = next(iter(sorted(cfg.profiles)))
+    default_profile = cfg.profiles[default_name]
 
     rows: list[str] = []
     for session in active:
         remaining = session["remainingSeconds"]
-        minutes = remaining // 60
+        services = session.get("services") or []
+        service_text = ", ".join(
+            f"{item.get('name')}:{item.get('port')}→{item.get('local_addr')}"
+            for item in services
+        ) or "-"
         rows.append(
             "<tr>"
             f"<td><code>{html.escape(session['profile'])}</code></td>"
             f"<td>{html.escape(session['state'])}</td>"
-            f"<td>{html.escape(session.get('step') or '')}</td>"
             f"<td>{session['progress']}%</td>"
             f"<td>{html.escape(session.get('host') or '-')}</td>"
             f"<td>{html.escape(session.get('ip') or '-')}</td>"
-            f"<td>{minutes} 分</td>"
+            f"<td class='ports'>{html.escape(service_text)}</td>"
+            f"<td>{remaining // 60} 分</td>"
             f"<td>{session['estimatedCostYen']} 円</td>"
             f"<td><a href='/api/sessions/{html.escape(session['id'])}/client-config' target='_blank'>client.toml</a></td>"
             "<td><form method='post' action='/admin/close/"
@@ -301,58 +298,31 @@ def _render_page(cfg: Config, manager: SessionManager, message: str) -> str:
             "</tr>"
         )
     if not rows:
-        rows.append(
-            "<tr><td colspan='10' class='muted'>セッションはありません</td></tr>"
-        )
+        rows.append("<tr><td colspan='10' class='muted'>セッションはありません</td></tr>")
 
     options = "".join(
         f"<option value='{html.escape(name)}'>{html.escape(name)} "
-        f"({profile.ttl_minutes} 分)</option>"
+        f"({html.escape(profile.host)})</option>"
         for name, profile in sorted(cfg.profiles.items())
     )
 
-    details: list[str] = []
-    for name, profile in sorted(cfg.profiles.items()):
-        service_rows: list[str] = []
-        for service in profile.services:
-            allow = ", ".join(service.allow)
-            service_rows.append(
-                "<tr>"
-                f"<td><code>{html.escape(service.name)}</code></td>"
-                f"<td><select name='protocol_{html.escape(service.name)}'>"
-                f"<option value='tcp'{' selected' if service.protocol == 'tcp' else ''}>tcp</option>"
-                f"<option value='udp'{' selected' if service.protocol == 'udp' else ''}>udp</option>"
-                "</select></td>"
-                f"<td><input type='number' min='1' max='65535' name='port_{html.escape(service.name)}' value='{service.port}'></td>"
-                f"<td><input name='local_{html.escape(service.name)}' value='{html.escape(service.local_addr)}'></td>"
-                f"<td><input name='allow_{html.escape(service.name)}' value='{html.escape(allow)}' placeholder='0.0.0.0/0 または空（client IP）'></td>"
-                f"<td><input type='checkbox' name='public_{html.escape(service.name)}'{' checked' if service.public else ''}></td>"
-                "</tr>"
-            )
-        details.append(
-            f"<details class='profile'><summary>詳細設定: "
-            f"{html.escape(name)} <span class='muted'>{html.escape(profile.host)}</span></summary>"
-            "<form method='post' action='/admin/open'>"
-            f"<input type='hidden' name='profile' value='{html.escape(name)}'>"
-            "<div class='row'>"
-            f"<label>TTL（分）<input type='number' min='5' max='{cfg.defaults.max_ttl_minutes}' "
-            f"name='ttl_minutes' value='{profile.ttl_minutes}'></label>"
-            "<button type='submit'>この設定で開く</button>"
-            "</div>"
-            "<table class='edit'><thead><tr><th>service</th><th>proto</th><th>公開ポート</th>"
-            "<th>転送先 (host:port)</th><th>許可 CIDR</th><th>public</th></tr></thead>"
-            f"<tbody>{''.join(service_rows)}<tr class='new-template' style='display:none'>"
-            "<td><input name='new_name' placeholder='例: voice' pattern='[a-z0-9-]{1,32}'></td>"
-            "<td><select name='new_protocol'><option value='tcp'>tcp</option><option value='udp'>udp</option></select></td>"
-            "<td><input type='number' min='1' max='65535' name='new_port'></td>"
-            "<td><input name='new_local' placeholder='127.0.0.1:2456'></td>"
-            "<td><input name='new_allow' placeholder='0.0.0.0/0 または 203.0.113.7/32'></td>"
-            "<td><select name='new_public'><option value=''>no</option><option value='1'>yes</option></select></td>"
-            "</tr></tbody></table>"
-            "<button type='button' class='add-row' onclick='addServiceRow(this)'>サービスを追加</button>"
-            "<p class='meta'>public は 0.0.0.0/0 を許可する場合に必要。公開ポートを変えた場合、"
-            "自宅側 rathole の設定も合わせてください（<code>cpg client-config</code>）。</p>"
-            "</form></details>"
+    default_rows: list[str] = []
+    for service in default_profile.services:
+        default_rows.append(
+            "<tr>"
+            f"<td><input name='svc_name' value='{html.escape(service.name)}' pattern='[a-z0-9-]{{1,32}}'></td>"
+            "<td><select name='svc_protocol'>"
+            f"<option value='tcp'{' selected' if service.protocol == 'tcp' else ''}>tcp</option>"
+            f"<option value='udp'{' selected' if service.protocol == 'udp' else ''}>udp</option>"
+            "</select></td>"
+            f"<td><input type='number' name='svc_port' min='1' max='65535' value='{service.port}'></td>"
+            f"<td><input name='svc_local' value='{html.escape(service.local_addr)}'></td>"
+            f"<td><input name='svc_allow' value='{html.escape(', '.join(service.allow))}'></td>"
+            "<td><select name='svc_public'>"
+            f"<option value=''>no</option><option value='1'{' selected' if service.public else ''}>yes</option>"
+            "</select></td>"
+            "<td><button type='button' class='remove' onclick='this.closest(\"tr\").remove()'>×</button></td>"
+            "</tr>"
         )
 
     msg = f"<p class='message'>{html.escape(message)}</p>" if message else ""
@@ -365,23 +335,24 @@ def _render_page(cfg: Config, manager: SessionManager, message: str) -> str:
 <title>conoha-port-gate</title>
 <style>
 :root {{ color-scheme: light dark; }}
-body {{ font-family: system-ui, sans-serif; max-width: 1080px; margin: 2rem auto; padding: 0 1rem; }}
-h1 {{ font-size: 1.4rem; }}
+body {{ font-family: system-ui, sans-serif; max-width: 1180px; margin: 2rem auto; padding: 0 1rem; }}
+h1 {{ font-size: 1.4rem; margin-bottom: .3rem; }}
+h2 {{ font-size: 1rem; margin-top: 1.6rem; }}
 table {{ width: 100%; border-collapse: collapse; margin: 1rem 0; }}
 th, td {{ text-align: left; padding: .45rem .5rem; border-bottom: 1px solid #8884; vertical-align: top; }}
 th {{ font-size: .8rem; opacity: .7; font-weight: 600; }}
 code {{ font-size: .9em; }}
-form.open {{ display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; }}
-details.profile {{ border: 1px solid #8884; border-radius: 8px; padding: .7rem .9rem; margin: .8rem 0; }}
-details.profile summary {{ cursor: pointer; font-weight: 600; }}
-input[type=number] {{ width: 7rem; }}
-input[name^=local_] {{ width: 13rem; }}
-input[name^=allow_] {{ width: 15rem; }}
-.row {{ display: flex; gap: .8rem; align-items: end; margin: .8rem 0; }}
+input, select, button {{ font: inherit; }}
+input[name=svc_name] {{ width: 8rem; }}
+input[name=svc_local] {{ width: 13rem; }}
+input[name=svc_allow] {{ width: 15rem; }}
+input[name=svc_port] {{ width: 6rem; }}
+td.ports {{ max-width: 24rem; font-size: .85rem; }}
+.row {{ display: flex; gap: .8rem; align-items: end; flex-wrap: wrap; margin: .8rem 0; }}
 button {{ padding: .4rem .8rem; cursor: pointer; }}
+button.remove {{ padding: .1rem .45rem; }}
 .muted {{ opacity: .6; }}
 .message {{ padding: .6rem .8rem; background: #8881; border-radius: 6px; }}
-.card {{ border: 1px solid #8884; border-radius: 8px; padding: .8rem 1rem; margin: 1rem 0; }}
 .meta {{ font-size: .85rem; opacity: .7; }}
 </style>
 </head>
@@ -389,32 +360,53 @@ button {{ padding: .4rem .8rem; cursor: pointer; }}
 <h1>conoha-port-gate</h1>
 <p class="meta">canonical: <code>{html.escape(cfg.cloudflare.canonical)}</code>
  / home IP: <code>{html.escape(manager.home_ip or 'unknown')}</code>
- / 管理ページは Cloudflare Access または Tailscale で保護</p>
+ / 管理ページは Tailscale または Cloudflare Access で保護</p>
+<p class="meta">どのサブドメインも同じ VPS の同じ IP に届きます。実際の振り分けは <strong>公開ポート</strong> です。</p>
 {msg}
-<div class="card">
-<strong>クイック起動</strong>
-<form class="open" method="post" action="/admin/open">
-  <label>プロファイル<br><select name="profile">{options}</select></label>
-  <label>TTL（分、0 = 既定）<br><input type="number" name="ttl_minutes" value="0" min="0" max="{cfg.defaults.max_ttl_minutes}"></label>
-  <button type="submit">開く</button>
+<h2>セッションを開く</h2>
+<form method="post" action="/admin/open">
+  <div class="row">
+    <label>プリセット<br><select name="profile" id="profile" onchange="loadPreset()">{options}</select></label>
+    <label>TTL（分、0 = 既定）<br><input type="number" name="ttl_minutes" value="0" min="0" max="{cfg.defaults.max_ttl_minutes}"></label>
+    <button type="submit">このポート構成で開く</button>
+    <button type="button" onclick="addPortRow()">ポートを追加</button>
+    <button type="button" onclick="loadPreset()">プリセットを読み込む</button>
+  </div>
+  <table class="edit">
+    <thead><tr><th>service</th><th>proto</th><th>公開ポート</th><th>転送先 (host:port)</th><th>許可 CIDR</th><th>public</th><th></th></tr></thead>
+    <tbody id="ports-body">{''.join(default_rows)}</tbody>
+  </table>
+  <p class="meta">公開ポートがそのまま外部の入口です。`server.sasnews.dev:&lt;port&gt;` で届きます。public は 0.0.0.0/0 を許可する場合に必要。CIDR が空なら自宅 IP のみ。</p>
 </form>
-</div>
+<h2>セッション</h2>
 <table>
-<thead><tr><th>profile</th><th>state</th><th>step</th><th>進捗</th><th>host</th><th>IP</th><th>残り</th><th>概算</th><th>client</th><th></th></tr></thead>
+<thead><tr><th>profile</th><th>state</th><th>進捗</th><th>host</th><th>IP</th><th>ports</th><th>残り</th><th>概算</th><th>client</th><th></th></tr></thead>
 <tbody>{''.join(rows)}</tbody>
 </table>
-<h2 style="font-size:1rem">詳細設定</h2>
-{''.join(details)}
-<p class="meta">表示は {refresh} 秒ごとに更新。API は localhost のみ。VPS は TTL で自動削除されます。</p>
+<p class="meta">表示は {refresh} 秒ごとに更新。VPS は TTL で自動削除されます。</p>
 <script>
-function addServiceRow(button) {{
-  const form = button.closest('form');
-  const table = form.querySelector('table.edit tbody');
-  const template = table.querySelector('tr.new-template');
-  const row = template.cloneNode(true);
-  row.classList.remove('new-template');
-  row.style.display = '';
-  table.appendChild(row);
+function addPortRow(data) {{
+  const body = document.getElementById('ports-body');
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td><input name="svc_name" pattern="[a-z0-9-]{{1,32}}" value="${{data?.name || ''}}"></td>
+    <td><select name="svc_protocol"><option value="tcp">tcp</option><option value="udp"${{data?.protocol === 'udp' ? ' selected' : ''}}>udp</option></select></td>
+    <td><input type="number" name="svc_port" min="1" max="65535" value="${{data?.port || ''}}"></td>
+    <td><input name="svc_local" value="${{data?.localAddr || data?.local_addr || ''}}"></td>
+    <td><input name="svc_allow" value="${{(data?.allow || []).join(', ')}}"></td>
+    <td><select name="svc_public"><option value="">no</option><option value="1"${{data?.public ? ' selected' : ''}}>yes</option></select></td>
+    <td><button type="button" class="remove" onclick="this.closest('tr').remove()">×</button></td>`;
+  body.appendChild(tr);
+}}
+async function loadPreset() {{
+  const name = document.getElementById('profile').value;
+  try {{
+    const resp = await fetch('/api/profiles');
+    const data = await resp.json();
+    const services = data.profiles[name]?.services || [];
+    document.getElementById('ports-body').innerHTML = '';
+    services.forEach(addPortRow);
+  }} catch (e) {{ console.error(e); }}
 }}
 </script>
 </body>

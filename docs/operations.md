@@ -315,7 +315,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 
 ## 9. 管理ページの詳細設定
 
-管理ページの「詳細設定」を開くと、プロファイルごとに TTL・公開ポート・転送先・プロトコル・許可 CIDR・public を変更して開始できる。CLI でも同じ:
+管理ページはポート表で構成する。プリセットでホスト・TTL を選び、ポート表に service / proto / 公開ポート / 転送先 / 許可 CIDR / public を追加して開始する。サブドメインは同じ IP への別名で、実際の振り分けは公開ポート。CLI でも同じ:
 
 ```bash
 cpg up mc --ttl 120 --wait --port minecraft=25566 --local minecraft=127.0.0.1:25565

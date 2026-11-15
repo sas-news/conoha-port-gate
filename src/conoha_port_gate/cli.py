@@ -141,6 +141,10 @@ def cmd_up(args: argparse.Namespace) -> int:
         body["overrides"] = [
             {"name": name, **values} for name, values in overrides.items()
         ]
+    if args.services_file:
+        body["services"] = json.loads(Path(args.services_file).read_text())
+    if args.services_json:
+        body["services"] = json.loads(args.services_json)
     session = _request(cfg, "POST", "/api/sessions", json_body=body)
     if args.json:
         print(json.dumps(session, ensure_ascii=False, indent=2))
@@ -323,6 +327,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SERVICE",
         help="0.0.0.0/0 を許可するサービス（--allow と併用）",
     )
+    p.add_argument("--services-file", help="サービス定義 JSON ファイル（プリセットを置き換え）")
+    p.add_argument("--services-json", help="サービス定義 JSON 文字列（プリセットを置き換え）")
     p.set_defaults(func=cmd_up)
 
     p = sub.add_parser("down", parents=[common], help="close session(s)")

@@ -130,22 +130,27 @@ tailscale serve status
 
 ## 管理ページ
 
-Tailscale なら `https://<machine>.<tailnet>.ts.net:8445/`、Cloudflare Tunnel なら `admin.example.com` で開く。
+Tailscale なら `https://<machine>.<tailnet>.ts.net:8445/`、Cloudflare Tunnel なら `admin.example.com`。
 
-- 上段の「クイック起動」: プロファイルと TTL だけで開始
-- 下段の「詳細設定」: プロファイルごとに以下を変更して開始できる
-  - TTL
-  - 公開ポート（例: 25565 → 25566）
-  - 転送先（例: `127.0.0.1:25570`）
-  - プロトコル（tcp / udp）
-  - 許可 CIDR（カンマ区切り）
-  - public（`0.0.0.0/0` を許可する場合に必要）
-  - **サービスを追加**（`voice=127.0.0.1:2456` のような新しいポート）
+管理ページは **プロファイル中心ではなく「ポート表」中心** です。
 
-公開ポート・転送先・サービスを変えた場合、セッションの `client.toml` は
-管理ページの「client.toml」リンク、または `cpg client-config --session <id>` で取得できます。
+- 上段の **プリセット**: ホスト名・TTL・flavor などの設定テンプレートを選ぶ
+- **ポート表**: `service` / `tcp|udp` / 公開ポート / 転送先 / 許可CIDR / public を自由に追加・削除
+- 「このポート構成で開く」で、表の内容がそのまま VPS の SG・nftables・rathole に反映される
+- セッション行の `client.toml` から、追加したポート込みのクライアント設定を取得できる
 
-## 使い方
+### サブドメインよりポートが本質
+
+`mc.sasnews.dev` も `palworld.sasnews.dev` も、DNS 上は同じ VPS の IP を指す別名にすぎない。実際の振り分けは **公開ポート** で行う。
+
+- 共通の入口: `server.sasnews.dev:<port>`
+- `mc` / `palworld` などは **任意の別名**。CNAME を足しても IP は同じ
+- Minecraft のように SRV が使えるプロトコルだけ、`_minecraft._tcp.palworld` → `server.sasnews.dev:25565` のような SRV でポートを隠せる
+- それ以外は `server.sasnews.dev:8211` のようにポート指定で十分
+
+つまり「サブドメインごとの区分け」は本質ではなく、**1 セッション = 1 VPS + 複数ポート**。プロファイルは設定プリセットにすぎない。
+
+## 使い方## 使い方
 
 ### セッションを開く
 
@@ -178,6 +183,13 @@ cpg up mc --ttl 120 --wait \
 
 ```bash
 cpg client-config --session <session-id>
+```
+
+プリセットのサービスを丸ごと置き換える場合:
+
+```bash
+cpg up mc --ttl 120 --wait --services-file ports.json
+# ports.json = [{"name":"palworld","protocol":"udp","port":8211,"local_addr":"127.0.0.1:8211","allow":["0.0.0.0/0"],"public":true}]
 ```
 
 ### 状態を見る

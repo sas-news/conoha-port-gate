@@ -250,6 +250,30 @@ def _profile(name: str, raw: dict[str, Any], defaults: Defaults) -> Profile:
     )
 
 
+def replace_profile_services(
+    profile: Profile, raw_services: list[dict[str, Any]]
+) -> Profile:
+    """Build a profile with exactly the supplied service list."""
+    if not raw_services:
+        raise ConfigError("at least one service is required")
+    services = [
+        _service(raw, profile.name, index)
+        for index, raw in enumerate(raw_services)
+    ]
+    names = [service.name for service in services]
+    if len(names) != len(set(names)):
+        raise ConfigError("service names must be unique")
+    return Profile(
+        name=profile.name,
+        host=profile.host,
+        services=tuple(services),
+        ttl_minutes=profile.ttl_minutes,
+        flavor=profile.flavor,
+        debug_ssh=profile.debug_ssh,
+        ssh_port=profile.ssh_port,
+    )
+
+
 def apply_service_overrides(
     profile: Profile, overrides: dict[str, dict[str, Any]]
 ) -> Profile:
