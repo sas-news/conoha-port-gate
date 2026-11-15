@@ -18,7 +18,7 @@
 | 外部公開 | 管理ページのみ Cloudflare Tunnel + Access | 自宅のポートを開けない。API は localhost のまま |
 | 認証 | アプリ側は付けない（`127.0.0.1` バインド）。管理ページは Access | 「デフォルトで認証必須」を避ける。外部公開面は Tunnel の 1 ホストだけ |
 | DNS | `server.example.com` の A 1 本だけ動的更新 | 更新点を 1 つに固定。サービス名は静的 CNAME/SRV |
-| ポート | セッション専用 SG + OS ufw の二重防御 | 全開放を構造的に防ぐ |
+| ポート | セッション専用 SG + OS ファイアウォール（nftables/ufw）の二重防御 | 全開放を構造的に防ぐ |
 | 課金 | セッション終了時にサーバー・ボリューム・SG を削除 | ConoHa は停止では課金が止まらない |
 
 ### Worker 案を採らなかった理由
@@ -83,7 +83,7 @@ flowchart LR
 3. フレーバー・イメージ・ボリュームタイプを解決（キャッシュ）。
 4. `pg-<sid>-sg` を作成。ingress 0 から、プロファイルの各ポート × 許可 CIDR のルールを追加。egress を許可。
 5. `pg-<sid>-vol` を作成し `available` まで待つ。
-6. cloud-init（rathole server + systemd + ufw）を base64 で渡してサーバー作成。ネームタグは `pg-<sid>-<exp>`。
+6. cloud-init（rathole server + systemd + nftables/ufw）を base64 で渡してサーバー作成。ネームタグは `pg-<sid>-<exp>`。
 7. `ACTIVE` + 公開 IPv4 までポーリング（最大 300 秒）。
 8. `server.example.com` の A を新 IP に更新。
 9. `active`。失敗時は作成済みリソースを逆順に削除し `failed`。
@@ -117,7 +117,7 @@ flowchart LR
 | 層 | 実体 | 役割 |
 |---|---|---|
 | L1 | ConoHa セキュリティグループ | VPS の外で ingress を制御。セッション専用 |
-| L2 | ufw（cloud-init） | default deny、SSH の制限、ログ |
+| L2 | nftables（Debian 13）/ ufw（Ubuntu） | default deny、許可ポート、SSH の制限、ログ |
 | L3 | アプリ認証 | Minecraft ホワイトリスト、SSH 鍵、Web 認証 |
 
 ### 5.2 ルール生成
@@ -141,7 +141,7 @@ services:
 
 ### 5.3 OS 側
 
-ufw を default deny / allow outgoing にし、SG と同じルールを追加。SSH は `debug_ssh` 時のみ。ICMP は既定で閉じる。
+Debian 13 は `inet filter` の input が `policy drop`、22 のみ許可の状態で起動する。cloud-init が SG と同じ許可ポートを `nft add rule inet filter input ... accept` で追加し、`/etc/nftables.conf` に保存する。Ubuntu は ufw を default deny / allow outgoing にし、同じルールを追加する。SSH は `debug_ssh` 時のみ。ICMP は既定で閉じる。
 
 ### 5.4 制約
 
@@ -166,7 +166,7 @@ ufw を default deny / allow outgoing にし、SG と同じルールを追加。
 | 自宅 IP の露出 | 利用者は VPS に接続。自宅は rathole の outbound のみ |
 | 全ポート開放 | SG はセッション専用・ingress 0 から生成。`public: true` 必須 |
 | 資格情報の漏洩 | ConoHa/Cloudflare/rathole の secret は環境変数のみ。VPS/Bot に置かない |
-| VPS の侵害 | rathole は outbound。ufw で不要ポート閉塞。SSH は既定無効 |
+| VPS の侵害 | rathole は outbound。nftables/ufw で不要ポート閉塞。SSH は既定無効 |
 | 孤児課金 | TTL + 30 秒リーパー + 5 分孤児掃除 + 月額上限 |
 | ログ漏洩 | secret をログに出さない。API エラーは短縮 |
 

@@ -119,6 +119,8 @@ class RatholeConfig:
     download_url: str
     sha256: str
     control_port: int
+    noise_private_key: str
+    noise_public_key: str
 
 
 @dataclass(frozen=True)
@@ -315,11 +317,17 @@ def load_config(path: str | Path) -> Config:
         control_port=_as_int(
             rathole_raw.get("control_port", 2333), "rathole.control_port"
         ),
+        noise_private_key=str(rathole_raw.get("noise_private_key", "")),
+        noise_public_key=str(rathole_raw.get("noise_public_key", "")),
     )
     if len(rathole.token) < 16:
         raise ConfigError("rathole.token must be at least 16 characters")
     if not rathole.download_url.startswith("https://"):
         raise ConfigError("rathole.download_url must be https")
+    if bool(rathole.noise_private_key) != bool(rathole.noise_public_key):
+        raise ConfigError(
+            "rathole.noise_private_key and noise_public_key must both be set or both empty"
+        )
     if not 1 <= rathole.control_port <= 65535:
         raise ConfigError("rathole.control_port must be 1..65535")
 

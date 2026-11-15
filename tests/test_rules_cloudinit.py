@@ -86,6 +86,7 @@ def test_cloud_init(tmp_path, monkeypatch):
     assert "bind_addr = \"0.0.0.0:25565\"" in body
     assert "bind_addr = \"0.0.0.0:19132\"" in body
     assert 'type = "udp"' in body
+    assert "nft add rule inet filter input tcp dport 25565 accept" in body
     assert "ufw allow 25565/tcp" in body
     assert "ufw allow from 203.0.113.10/32 to any port 2333 proto tcp" in body
     assert len(body.encode()) < 16 * 1024

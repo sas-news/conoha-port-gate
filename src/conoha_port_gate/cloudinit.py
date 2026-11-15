@@ -31,6 +31,7 @@ def render_server_toml(cfg: Config, profile: Profile) -> str:
         "",
         "[server.transport.noise]",
         'pattern = "Noise_NK_25519_ChaChaPoly_BLAKE2s"',
+        f"local_private_key = {_toml_string(cfg.rathole.noise_private_key)}" if cfg.rathole.noise_private_key else "",
         "",
     ]
     for service in profile.services:
@@ -63,6 +64,22 @@ WantedBy=multi-user.target
 """
 
 
+def _nft_rule(rule: IngressRule) -> str:
+    if rule.protocol == "tcp":
+        match = f"tcp dport {rule.port}"
+    elif rule.protocol == "udp":
+        match = f"udp dport {rule.port}"
+    else:
+        return ""
+    if rule.cidr in ("0.0.0.0/0", "::/0"):
+        source = ""
+    elif ":" in rule.cidr:
+        source = f"ip6 saddr {rule.cidr} "
+    else:
+        source = f"ip saddr {rule.cidr} "
+    return f"nft add rule inet filter input {source}{match} accept"
+
+
 def _ufw_rule(rule: IngressRule) -> str:
     if rule.cidr in ("0.0.0.0/0", "::/0"):
         return f"ufw allow {rule.port}/{rule.protocol}"
@@ -80,7 +97,7 @@ def render_user_data(
     server_toml = render_server_toml(cfg, profile)
 
     runcmd: list[str] = [
-        "command -v curl >/dev/null && command -v ufw >/dev/null || (apt-get update && apt-get install -y curl ufw)",
+        "command -v curl >/dev/null 2>&1 || (apt-get update && apt-get install -y curl)",
         "curl -fsSL -o /tmp/rathole.zip " + cfg.rathole.download_url,
     ]
     if cfg.rathole.sha256:
@@ -93,14 +110,27 @@ def render_user_data(
             "chmod 0755 /usr/local/bin/rathole",
             "systemctl daemon-reload",
             "systemctl enable --now rathole",
+        ]
+    )
+    firewall = [
+        "if command -v nft >/dev/null 2>&1 && nft list table inet filter >/dev/null 2>&1; then"
+    ]
+    firewall.extend(_nft_rule(rule) for rule in rules)
+    firewall.extend(
+        [
+            "nft list table inet filter > /etc/nftables.conf",
+            "systemctl enable nftables 2>/dev/null || true",
+            "else",
+            "command -v ufw >/dev/null 2>&1 || (apt-get update && apt-get install -y ufw)",
             "ufw --force reset",
             "ufw default deny incoming",
             "ufw default allow outgoing",
             "ufw logging on",
         ]
     )
-    runcmd.extend(_ufw_rule(rule) for rule in rules)
-    runcmd.append("ufw --force enable")
+    firewall.extend(_ufw_rule(rule) for rule in rules)
+    firewall.extend(["ufw --force enable", "fi"])
+    runcmd.append("\n".join(firewall))
 
     lines = [
         "#cloud-config",

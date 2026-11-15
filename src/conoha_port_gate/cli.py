@@ -221,6 +221,7 @@ def cmd_client_config(args: argparse.Namespace) -> int:
         "",
         "[client.transport.noise]",
         'pattern = "Noise_NK_25519_ChaChaPoly_BLAKE2s"',
+        f"remote_public_key = {json.dumps(cfg.rathole.noise_public_key)}" if cfg.rathole.noise_public_key else "",
         "",
     ]
     for service in profile.services:

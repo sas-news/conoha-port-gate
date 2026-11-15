@@ -224,12 +224,14 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 - `0.0.0.0/0` を開けるには `public: true` の明示が必要
 - SSH は既定で無効。有効時も自宅 IP `/32` のみ
 - rathole 制御ポートは自宅 IP `/32` のみ
-- OS 側も ufw で default deny（SG との二重防御）
+- Debian 13 は nftables、Ubuntu は ufw を cloud-init で設定（SG との二重防御）
 - API 資格情報は環境変数のみ
 
 ## 注意
 
 - ConoHa は停止しても課金が続く。課金を止めるには削除が必要
+- ConoHa の Debian 13 テンプレートは **nftables が input drop / 22 のみ許可**。cloud-init で nftables に SG と同じ許可を追加する
+- ConoHa は同一フレーバーの契約数に上限がある。既存 VPS が残っていると `cpg up` が 400 になるので、テスト VPS は削除する
 - 1 セッションの作成に 60〜120 秒かかる
 - 束ねモードは同時 1 セッション
 - VPS は自宅 IP を隠すが、DDoS を防ぐものではない

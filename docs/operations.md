@@ -160,7 +160,7 @@ cp config.example.yaml config.yaml
 | `cloudflare.canonical` | `server.example.com` |
 | `rathole.token` | ランダムな 32 バイト以上 |
 
-`config.example.yaml` は **512MB + Debian 13** が既定。1GB 以上で Ubuntu を使う場合は `flavor` / `image` / `volume_size_gb` / `hourly_yen` / `monthly_cap_yen` を変更する。
+`config.example.yaml` は **512MB + Debian 13** が既定。`rathole.noise_private_key` / `noise_public_key` は `rathole --genkey x25519` の出力を設定する（両方空なら tcp）。1GB 以上で Ubuntu を使う場合は `flavor` / `image` / `volume_size_gb` / `hourly_yen` / `monthly_cap_yen` を変更する。
 
 ### 4.3 環境変数
 
@@ -322,7 +322,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 | API メニューがない | バージョンが 2.0 / WING にログインしていないか | 左下「バージョン切替」で 3.0、上部メニューが VPS か確認 |
 | API 認証に失敗する | API ユーザー名とパスワードか | アカウントのパスワードではなく API ユーザーのパスワード |
 | image / flavor が見つからない | テンプレート名が違う | `conoha.image` / `conoha.flavor` を実際の名前に変更 |
-| 起動するが接続できない | SG / ufw / rathole | ConoHa の SG、`cpg status`、`journalctl -u conoha-port-gate`。V3 パネルは「VPS」→「サーバー」→ ネームタグ →「ネットワーク情報」→ SG の「+」で `pg-<sid>-sg` を追加 |
+| 起動するが接続できない | SG / nftables / rathole | `nft list ruleset` で input が 22 のみ drop になっていないか確認。Debian 13 は ufw ではなく nftables。V3 パネルは「VPS」→「サーバー」→ ネームタグ →「ネットワーク情報」→ SG の「+」 |
 | DNS が古い | TTL 60 秒 | 待つ。管理ページの IP へ直接接続 |
 | 管理ページが見えない | cloudflared / Access | `systemctl status cloudflared`、ingress、Access ポリシー |
 | 課金が止まらない | VPS / ボリューム / IP | サーバー・ボリューム・SG を手動削除。`cpg reap` |
