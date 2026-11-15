@@ -82,6 +82,8 @@ def _request(
         except ValueError:
             detail = resp.text
         raise SystemExit(f"API error {resp.status_code}: {detail}")
+    if resp.status_code == 204 or not resp.content:
+        return {}
     return resp.json()
 
 
@@ -185,6 +187,58 @@ def cmd_down(args: argparse.Namespace) -> int:
     for session in active:
         _request(cfg, "DELETE", f"/api/sessions/{session['id']}")
         print(f"closing: {session['id']} ({session['profile']})")
+    return 0
+
+
+def cmd_presets(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    data = _request(cfg, "GET", "/api/presets")
+    print(json.dumps(data.get("presets", []), ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_preset_save(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    services = json.loads(Path(args.services_file).read_text()) if args.services_file else json.loads(args.services_json or "[]")
+    data = {
+        "name": args.name,
+        "host": args.host,
+        "ttl_minutes": args.ttl,
+        "services": services,
+    }
+    _request(cfg, "POST", "/api/presets", json_body=data)
+    print(f"saved preset: {args.name}")
+    return 0
+
+
+def cmd_preset_delete(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    _request(cfg, "DELETE", f"/api/presets/{args.name}")
+    print(f"deleted preset: {args.name}")
+    return 0
+
+
+def cmd_preset_rename(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    data = _request(cfg, "GET", "/api/presets")
+    item = next((p for p in data.get("presets", []) if p["name"] == args.old), None)
+    if item is None:
+        raise SystemExit(f"preset not found: {args.old}")
+    item["name"] = args.new
+    item["ttl_minutes"] = item.pop("ttlMinutes", 120)
+    item["services"] = [
+        {
+            "name": service["name"],
+            "protocol": service["protocol"],
+            "port": service["port"],
+            "local_addr": service.get("localAddr") or service.get("local_addr"),
+            "allow": service.get("allow") or [],
+            "public": bool(service.get("public")),
+        }
+        for service in item.get("services", [])
+    ]
+    _request(cfg, "PUT", f"/api/presets/{args.old}", json_body=item)
+    print(f"renamed preset: {args.old} -> {args.new}")
     return 0
 
 
@@ -334,6 +388,26 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("down", parents=[common], help="close session(s)")
     p.add_argument("id", nargs="?")
     p.set_defaults(func=cmd_down)
+
+    p = sub.add_parser("presets", parents=[common], help="list presets")
+    p.set_defaults(func=cmd_presets)
+
+    p = sub.add_parser("preset-save", parents=[common], help="create/update a custom preset")
+    p.add_argument("name")
+    p.add_argument("--host", required=True)
+    p.add_argument("--ttl", type=int, default=120)
+    p.add_argument("--services-file")
+    p.add_argument("--services-json")
+    p.set_defaults(func=cmd_preset_save)
+
+    p = sub.add_parser("preset-delete", parents=[common], help="delete a custom preset")
+    p.add_argument("name")
+    p.set_defaults(func=cmd_preset_delete)
+
+    p = sub.add_parser("preset-rename", parents=[common], help="rename a custom preset")
+    p.add_argument("old")
+    p.add_argument("new")
+    p.set_defaults(func=cmd_preset_rename)
 
     p = sub.add_parser("status", parents=[common], help="show sessions")
     p.add_argument("--json", action="store_true")

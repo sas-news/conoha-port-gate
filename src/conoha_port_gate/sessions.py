@@ -21,6 +21,7 @@ from .config import (
     ConfigError,
     Profile,
     apply_service_overrides,
+    build_profile,
     replace_profile_services,
 )
 from .rules import build_ingress_rules
@@ -111,6 +112,138 @@ class SessionManager:
         )
 
     # ------------------------------------------------------------------ open
+    def _resolve_profile(self, name: str) -> Profile | None:
+        profile = self.cfg.profiles.get(name)
+        if profile is not None:
+            return profile
+        preset = self.store.get_preset(name)
+        if preset is None:
+            return None
+        return build_profile(
+            preset["name"],
+            preset["host"],
+            preset["services"],
+            preset["ttl_minutes"],
+            preset.get("flavor"),
+            bool(preset.get("debug_ssh")),
+            preset.get("ssh_port"),
+        )
+
+    def list_presets(self) -> list[dict[str, Any]]:
+        items: dict[str, dict[str, Any]] = {}
+        for name, profile in self.cfg.profiles.items():
+            items[name] = {
+                "name": name,
+                "host": profile.host,
+                "ttlMinutes": profile.ttl_minutes,
+                "flavor": profile.flavor,
+                "debugSsh": profile.debug_ssh,
+                "sshPort": profile.ssh_port,
+                "source": "config",
+                "services": [
+                    {
+                        "name": service.name,
+                        "protocol": service.protocol,
+                        "port": service.port,
+                        "localAddr": service.local_addr,
+                        "allow": list(service.allow),
+                        "public": service.public,
+                    }
+                    for service in profile.services
+                ],
+            }
+        for preset in self.store.list_presets():
+            items[preset["name"]] = {
+                "name": preset["name"],
+                "host": preset["host"],
+                "ttlMinutes": preset["ttl_minutes"],
+                "flavor": preset.get("flavor"),
+                "debugSsh": bool(preset.get("debug_ssh")),
+                "sshPort": preset.get("ssh_port"),
+                "source": "custom",
+                "services": [
+                    {
+                        "name": service.get("name"),
+                        "protocol": service.get("protocol"),
+                        "port": service.get("port"),
+                        "localAddr": service.get("localAddr") or service.get("local_addr"),
+                        "allow": list(service.get("allow") or []),
+                        "public": bool(service.get("public")),
+                    }
+                    for service in preset["services"]
+                ],
+            }
+        return [items[name] for name in sorted(items)]
+
+    def save_preset(self, data: dict[str, Any]) -> dict[str, Any]:
+        name = str(data["name"]).strip()
+        if name in self.cfg.profiles:
+            raise SessionError(f"preset name is reserved by config: {name}")
+        ttl = data.get("ttlMinutes", data.get("ttl_minutes", self.cfg.defaults.ttl_minutes))
+        debug = data.get("debugSsh", data.get("debug_ssh", False))
+        ssh_port = data.get("sshPort", data.get("ssh_port"))
+        profile = build_profile(
+            name,
+            str(data["host"]),
+            list(data.get("services") or []),
+            int(ttl),
+            data.get("flavor"),
+            bool(debug),
+            ssh_port,
+        )
+        self.store.save_preset(
+            {
+                "name": profile.name,
+                "host": profile.host,
+                "services": data.get("services") or [],
+                "ttl_minutes": profile.ttl_minutes,
+                "flavor": profile.flavor,
+                "debug_ssh": profile.debug_ssh,
+                "ssh_port": profile.ssh_port,
+            }
+        )
+        return next(item for item in self.list_presets() if item["name"] == profile.name)
+
+    def delete_preset(self, name: str) -> None:
+        if name in self.cfg.profiles:
+            raise SessionError(f"cannot delete config preset: {name}")
+        if self.store.get_preset(name) is None:
+            raise SessionError(f"preset not found: {name}")
+        self.store.delete_preset(name)
+
+    def update_preset(self, old: str, data: dict[str, Any]) -> dict[str, Any]:
+        if old in self.cfg.profiles:
+            raise SessionError(f"cannot edit config preset: {old}")
+        if self.store.get_preset(old) is None:
+            raise SessionError(f"preset not found: {old}")
+        new = str(data.get("name") or old).strip()
+        if new != old and self.store.get_preset(new) is not None:
+            raise SessionError(f"preset already exists: {new}")
+        result = self.save_preset({**data, "name": new})
+        if new != old:
+            self.store.delete_preset(old)
+        return result
+
+    def rename_preset(self, old: str, new: str) -> dict[str, Any]:
+        if old in self.cfg.profiles:
+            raise SessionError(f"cannot rename config preset: {old}")
+        if new in self.cfg.profiles:
+            raise SessionError(f"preset name is reserved by config: {new}")
+        preset = self.store.get_preset(old)
+        if preset is None:
+            raise SessionError(f"preset not found: {old}")
+        build_profile(
+            new,
+            preset["host"],
+            preset["services"],
+            preset["ttl_minutes"],
+            preset.get("flavor"),
+            bool(preset.get("debug_ssh")),
+            preset.get("ssh_port"),
+        )
+        self.store.rename_preset(old, new)
+        return next(item for item in self.list_presets() if item["name"] == new)
+
     async def open(
         self,
         profile_name: str,
@@ -120,7 +253,7 @@ class SessionManager:
         overrides: dict[str, dict[str, Any]] | None = None,
         services: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        profile = self.cfg.profiles.get(profile_name)
+        profile = self._resolve_profile(profile_name)
         if profile is None:
             raise SessionError(f"unknown profile: {profile_name}")
         try:

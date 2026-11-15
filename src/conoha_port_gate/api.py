@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -45,6 +46,16 @@ class ServiceSpec(BaseModel):
     local_addr: str
     allow: list[str] = []
     public: bool = False
+
+
+class PresetSpec(BaseModel):
+    name: str
+    host: str
+    ttl_minutes: int = 120
+    flavor: str | None = None
+    debug_ssh: bool = False
+    ssh_port: int | None = None
+    services: list[ServiceSpec] = []
 
 
 class OpenRequest(BaseModel):
@@ -163,26 +174,32 @@ def create_app(cfg: Config, db_path: str | Path = "conoha_port_gate.db") -> Fast
 
     @app.get("/api/profiles")
     async def profiles():
-        return {
-            "profiles": {
-                name: {
-                    "host": profile.host,
-                    "ttlMinutes": profile.ttl_minutes,
-                    "services": [
-                        {
-                            "name": service.name,
-                            "protocol": service.protocol,
-                            "port": service.port,
-                            "localAddr": service.local_addr,
-                            "allow": list(service.allow),
-                            "public": service.public,
-                        }
-                        for service in profile.services
-                    ],
-                }
-                for name, profile in cfg.profiles.items()
-            }
-        }
+        return {"profiles": {item["name"]: item for item in manager.list_presets()}}
+
+    @app.get("/api/presets")
+    async def presets():
+        return {"presets": manager.list_presets()}
+
+    @app.post("/api/presets", status_code=201)
+    async def create_preset(body: PresetSpec):
+        try:
+            return manager.save_preset(body.model_dump())
+        except (SessionError, ConfigError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/presets/{name}")
+    async def update_preset(name: str, body: PresetSpec):
+        try:
+            return manager.update_preset(name, body.model_dump())
+        except (SessionError, ConfigError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/presets/{name}", status_code=204)
+    async def delete_preset(name: str):
+        try:
+            manager.delete_preset(name)
+        except SessionError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/health")
     async def health():
@@ -250,6 +267,40 @@ def create_app(cfg: Config, db_path: str | Path = "conoha_port_gate.db") -> Fast
                 "/?msg=" + html.escape(str(exc)), status_code=303
             )
 
+    @app.post("/admin/presets")
+    async def admin_presets(request: Request):
+        form = await request.form()
+        original = str(form.get("original_name") or "").strip()
+        try:
+            services = json.loads(str(form.get("preset_services_json") or "[]"))
+            if not isinstance(services, list):
+                raise ValueError("services must be a JSON array")
+            data = {
+                "name": str(form.get("preset_name") or "").strip(),
+                "host": str(form.get("preset_host") or "").strip(),
+                "ttlMinutes": int(form.get("preset_ttl") or 0),
+                "services": services,
+            }
+            if original:
+                manager.update_preset(original, data)
+            else:
+                manager.save_preset(data)
+            return RedirectResponse("/?msg=preset-saved", status_code=303)
+        except (SessionError, ConfigError, ValueError, json.JSONDecodeError) as exc:
+            return RedirectResponse(
+                "/?msg=" + html.escape(f"preset: {exc}"), status_code=303
+            )
+
+    @app.post("/admin/presets/{name}/delete")
+    async def admin_preset_delete(name: str):
+        try:
+            manager.delete_preset(name)
+            return RedirectResponse("/?msg=preset-deleted", status_code=303)
+        except SessionError as exc:
+            return RedirectResponse(
+                "/?msg=" + html.escape(str(exc)), status_code=303
+            )
+
     @app.post("/admin/close/{session_id}")
     async def admin_close(session_id: str):
         try:
@@ -270,8 +321,10 @@ def _render_page(cfg: Config, manager: SessionManager, message: str) -> str:
     ]
     refresh = 5 if any(s["state"] in ("queued", "provisioning") for s in active) else 15
 
-    default_name = next(iter(sorted(cfg.profiles)))
-    default_profile = cfg.profiles[default_name]
+    presets = manager.list_presets()
+    if not presets:
+        raise RuntimeError("no presets configured")
+    default_profile = presets[0]
 
     rows: list[str] = []
     for session in active:
@@ -301,27 +354,47 @@ def _render_page(cfg: Config, manager: SessionManager, message: str) -> str:
         rows.append("<tr><td colspan='10' class='muted'>セッションはありません</td></tr>")
 
     options = "".join(
-        f"<option value='{html.escape(name)}'>{html.escape(name)} "
-        f"({html.escape(profile.host)})</option>"
-        for name, profile in sorted(cfg.profiles.items())
+        f"<option value='{html.escape(item['name'])}'>{html.escape(item['name'])} "
+        f"({html.escape(item['host'])}, {html.escape(item['source'])})</option>"
+        for item in presets
     )
 
     default_rows: list[str] = []
-    for service in default_profile.services:
+    for service in default_profile["services"]:
         default_rows.append(
             "<tr>"
-            f"<td><input name='svc_name' value='{html.escape(service.name)}' pattern='[a-z0-9-]{{1,32}}'></td>"
+            f"<td><input name='svc_name' value='{html.escape(service['name'])}' pattern='[a-z0-9-]{{1,32}}'></td>"
             "<td><select name='svc_protocol'>"
-            f"<option value='tcp'{' selected' if service.protocol == 'tcp' else ''}>tcp</option>"
-            f"<option value='udp'{' selected' if service.protocol == 'udp' else ''}>udp</option>"
+            f"<option value='tcp'{' selected' if service.get('protocol') == 'tcp' else ''}>tcp</option>"
+            f"<option value='udp'{' selected' if service.get('protocol') == 'udp' else ''}>udp</option>"
             "</select></td>"
-            f"<td><input type='number' name='svc_port' min='1' max='65535' value='{service.port}'></td>"
-            f"<td><input name='svc_local' value='{html.escape(service.local_addr)}'></td>"
-            f"<td><input name='svc_allow' value='{html.escape(', '.join(service.allow))}'></td>"
+            f"<td><input type='number' name='svc_port' min='1' max='65535' value='{service.get('port')}'></td>"
+            f"<td><input name='svc_local' value='{html.escape(service.get('localAddr') or service.get('local_addr') or '')}'></td>"
+            f"<td><input name='svc_allow' value='{html.escape(', '.join(service.get('allow') or []))}'></td>"
             "<td><select name='svc_public'>"
-            f"<option value=''>no</option><option value='1'{' selected' if service.public else ''}>yes</option>"
+            f"<option value=''>no</option><option value='1'{' selected' if service.get('public') else ''}>yes</option>"
             "</select></td>"
             "<td><button type='button' class='remove' onclick='this.closest(\"tr\").remove()'>×</button></td>"
+            "</tr>"
+        )
+
+    preset_rows: list[str] = []
+    for item in presets:
+        actions = ""
+        if item["source"] == "custom":
+            actions = (
+                f"<button type='button' onclick=\"loadPresetForEdit('{html.escape(item['name'])}')\">編集</button> "
+                f"<form method='post' action='/admin/presets/{html.escape(item['name'])}/delete' style='display:inline'>"
+                "<button type='submit'>削除</button></form>"
+            )
+        preset_rows.append(
+            "<tr>"
+            f"<td><code>{html.escape(item['name'])}</code></td>"
+            f"<td>{html.escape(item['host'])}</td>"
+            f"<td>{item['ttlMinutes']} 分</td>"
+            f"<td>{html.escape(item['source'])}</td>"
+            f"<td>{len(item['services'])} 個</td>"
+            f"<td>{actions}</td>"
             "</tr>"
         )
 
@@ -378,6 +451,27 @@ button.remove {{ padding: .1rem .45rem; }}
   </table>
   <p class="meta">公開ポートがそのまま外部の入口です。`server.sasnews.dev:&lt;port&gt;` で届きます。public は 0.0.0.0/0 を許可する場合に必要。CIDR が空なら自宅 IP のみ。</p>
 </form>
+<h2>プリセット管理</h2>
+<table>
+<thead><tr><th>name</th><th>host</th><th>TTL</th><th>source</th><th>ports</th><th></th></tr></thead>
+<tbody>{''.join(preset_rows)}</tbody>
+</table>
+<details class="preset-editor">
+<summary>プリセットを追加 / 編集</summary>
+<form method="post" action="/admin/presets">
+  <input type="hidden" name="original_name" id="preset-original" value="">
+  <div class="row">
+    <label>name<br><input name="preset_name" id="preset-name" pattern="[a-z0-9-]{{1,32}}" required></label>
+    <label>host<br><input name="preset_host" id="preset-host" value="{html.escape(cfg.cloudflare.canonical)}" required></label>
+    <label>TTL（分）<br><input type="number" name="preset_ttl" id="preset-ttl" min="1" max="1440" value="120"></label>
+    <button type="submit">保存</button>
+  </div>
+  <label>services JSON<br>
+    <textarea name="preset_services_json" id="preset-services" rows="6" style="width:100%" placeholder='[{{"name":"palworld","protocol":"udp","port":8211,"local_addr":"127.0.0.1:8211","allow":["0.0.0.0/0"],"public":true}}]'></textarea>
+  </label>
+  <p class="meta">config プリセットは読み取り専用。custom プリセットのみ編集・削除できます。ホストは server.sasnews.dev でも任意の CNAME でも可。</p>
+</form>
+</details>
 <h2>セッション</h2>
 <table>
 <thead><tr><th>profile</th><th>state</th><th>進捗</th><th>host</th><th>IP</th><th>ports</th><th>残り</th><th>概算</th><th>client</th><th></th></tr></thead>
@@ -397,6 +491,24 @@ function addPortRow(data) {{
     <td><select name="svc_public"><option value="">no</option><option value="1"${{data?.public ? ' selected' : ''}}>yes</option></select></td>
     <td><button type="button" class="remove" onclick="this.closest('tr').remove()">×</button></td>`;
   body.appendChild(tr);
+}}
+async function loadPresetForEdit(name) {{
+  try {{
+    const resp = await fetch('/api/presets');
+    const data = await resp.json();
+    const item = (data.presets || []).find(p => p.name === name);
+    if (!item) return;
+    document.getElementById('preset-original').value = item.name;
+    document.getElementById('preset-name').value = item.name;
+    document.getElementById('preset-host').value = item.host;
+    document.getElementById('preset-ttl').value = item.ttlMinutes;
+    const services = (item.services || []).map(s => ({{
+      name: s.name, protocol: s.protocol, port: s.port,
+      local_addr: s.localAddr || s.local_addr, allow: s.allow, public: s.public
+    }}));
+    document.getElementById('preset-services').value = JSON.stringify(services, null, 2);
+    document.querySelector('details.preset-editor').open = true;
+  }} catch (e) {{ console.error(e); }}
 }}
 async function loadPreset() {{
   const name = document.getElementById('profile').value;

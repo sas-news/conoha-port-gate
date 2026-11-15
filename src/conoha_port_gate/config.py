@@ -250,6 +250,36 @@ def _profile(name: str, raw: dict[str, Any], defaults: Defaults) -> Profile:
     )
 
 
+def build_profile(
+    name: str,
+    host: str,
+    services: list[dict[str, Any]],
+    ttl_minutes: int,
+    flavor: str | None = None,
+    debug_ssh: bool = False,
+    ssh_port: int | None = None,
+) -> Profile:
+    if not re.match(r"^[a-z0-9-]{1,32}$", name):
+        raise ConfigError("preset name must match [a-z0-9-]{1,32}")
+    host = _validate_host(host, "preset.host")
+    if not 1 <= int(ttl_minutes) <= 1440:
+        raise ConfigError("preset.ttl_minutes must be 1..1440")
+    if not services:
+        raise ConfigError("preset must have at least one service")
+    parsed = [_service(raw, name, index) for index, raw in enumerate(services)]
+    if len({service.name for service in parsed}) != len(parsed):
+        raise ConfigError("service names must be unique")
+    return Profile(
+        name=name,
+        host=host,
+        services=tuple(parsed),
+        ttl_minutes=int(ttl_minutes),
+        flavor=flavor or None,
+        debug_ssh=bool(debug_ssh),
+        ssh_port=ssh_port,
+    )
+
+
 def replace_profile_services(
     profile: Profile, raw_services: list[dict[str, Any]]
 ) -> Profile:

@@ -32,6 +32,17 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_idem
     ON sessions(idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_sessions_state ON sessions(state);
+
+CREATE TABLE IF NOT EXISTS presets (
+    name TEXT PRIMARY KEY,
+    host TEXT NOT NULL,
+    services TEXT NOT NULL,
+    ttl_minutes INTEGER NOT NULL,
+    flavor TEXT,
+    debug_ssh INTEGER NOT NULL DEFAULT 0,
+    ssh_port INTEGER,
+    updated_at REAL NOT NULL
+);
 """
 
 UPDATABLE = {
@@ -64,6 +75,68 @@ class Store:
                 self._db.execute(
                     "ALTER TABLE sessions ADD COLUMN services TEXT NOT NULL DEFAULT '[]'"
                 )
+            self._db.commit()
+
+    @staticmethod
+    def _decode_preset(row: sqlite3.Row | None) -> dict[str, Any] | None:
+        if row is None:
+            return None
+        data = dict(row)
+        data["services"] = json.loads(data.get("services") or "[]")
+        data["debug_ssh"] = bool(data.get("debug_ssh"))
+        return data
+
+    def list_presets(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM presets ORDER BY name"
+            ).fetchall()
+        return [self._decode_preset(row) for row in rows if row is not None]
+
+    def get_preset(self, name: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM presets WHERE name = ?", (name,)
+            ).fetchone()
+        return self._decode_preset(row)
+
+    def save_preset(self, preset: dict[str, Any]) -> None:
+        with self._lock:
+            self._db.execute(
+                """INSERT INTO presets
+                (name, host, services, ttl_minutes, flavor, debug_ssh, ssh_port, updated_at)
+                VALUES (?,?,?,?,?,?,?,?)
+                ON CONFLICT(name) DO UPDATE SET
+                  host=excluded.host,
+                  services=excluded.services,
+                  ttl_minutes=excluded.ttl_minutes,
+                  flavor=excluded.flavor,
+                  debug_ssh=excluded.debug_ssh,
+                  ssh_port=excluded.ssh_port,
+                  updated_at=excluded.updated_at""",
+                (
+                    preset["name"],
+                    preset["host"],
+                    json.dumps(preset.get("services", [])),
+                    int(preset["ttl_minutes"]),
+                    preset.get("flavor"),
+                    1 if preset.get("debug_ssh") else 0,
+                    preset.get("ssh_port"),
+                    time.time(),
+                ),
+            )
+            self._db.commit()
+
+    def delete_preset(self, name: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM presets WHERE name = ?", (name,))
+            self._db.commit()
+
+    def rename_preset(self, old: str, new: str) -> None:
+        with self._lock:
+            self._db.execute(
+                "UPDATE presets SET name = ? WHERE name = ?", (new, old)
+            )
             self._db.commit()
 
     def close(self) -> None:

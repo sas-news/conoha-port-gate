@@ -139,6 +139,16 @@ Tailscale なら `https://<machine>.<tailnet>.ts.net:8445/`、Cloudflare Tunnel 
 - 「このポート構成で開く」で、表の内容がそのまま VPS の SG・nftables・rathole に反映される
 - セッション行の `client.toml` から、追加したポート込みのクライアント設定を取得できる
 
+### プリセットの追加・名称編集
+
+管理ページの「プリセット管理」で、`name` / `host` / TTL / services JSON を編集できる。
+
+- `config.yaml` のプリセット（`mc` / `ssh`）は **読み取り専用**
+- 管理ページで追加したプリセットは SQLite に保存され、サーバー再起動後も残る
+- 名前の変更、削除、services の変更が可能
+- CLI: `cpg presets` / `cpg preset-save` / `cpg preset-rename` / `cpg preset-delete`
+- API: `GET/POST /api/presets`, `PUT/DELETE /api/presets/{name}`
+
 ### サブドメインよりポートが本質
 
 `mc.sasnews.dev` も `palworld.sasnews.dev` も、DNS 上は同じ VPS の IP を指す別名にすぎない。実際の振り分けは **公開ポート** で行う。
