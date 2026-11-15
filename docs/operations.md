@@ -322,7 +322,7 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 | API メニューがない | バージョンが 2.0 / WING にログインしていないか | 左下「バージョン切替」で 3.0、上部メニューが VPS か確認 |
 | API 認証に失敗する | API ユーザー名とパスワードか | アカウントのパスワードではなく API ユーザーのパスワード |
 | image / flavor が見つからない | テンプレート名が違う | `conoha.image` / `conoha.flavor` を実際の名前に変更 |
-| 起動するが接続できない | SG / ufw / rathole / 接続許可ポート | ConoHa の SG、`cpg status`、`journalctl -u conoha-port-gate`。SSH 以外が全滅する場合は「接続許可ポート」を全て許可にする |
+| 起動するが接続できない | SG / ufw / rathole | ConoHa の SG、`cpg status`、`journalctl -u conoha-port-gate`。V3 パネルは「VPS」→「サーバー」→ ネームタグ →「ネットワーク情報」→ SG の「+」で `pg-<sid>-sg` を追加 |
 | DNS が古い | TTL 60 秒 | 待つ。管理ページの IP へ直接接続 |
 | 管理ページが見えない | cloudflared / Access | `systemctl status cloudflared`、ingress、Access ポリシー |
 | 課金が止まらない | VPS / ボリューム / IP | サーバー・ボリューム・SG を手動削除。`cpg reap` |
