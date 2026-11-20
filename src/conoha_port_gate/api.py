@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import html
-import json
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlencode
 
-from fastapi import FastAPI, Form, Header, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
 
@@ -244,7 +243,7 @@ def create_app(cfg: Config, db_path: str | Path = "conoha_port_gate.db") -> Fast
             return RedirectResponse(f"/sessions/{session['id']}", status_code=303)
         except (SessionError, ConfigError, ValueError) as exc:
             return RedirectResponse(
-                f"/new?preset={profile}&msg={html.escape(str(exc))}&tone=err",
+                "/new?" + urlencode({"preset": profile, "msg": str(exc), "tone": "err"}),
                 status_code=303,
             )
 
@@ -278,7 +277,7 @@ def create_app(cfg: Config, db_path: str | Path = "conoha_port_gate.db") -> Fast
             return RedirectResponse("/presets?msg=保存しました", status_code=303)
         except (SessionError, ConfigError, ValueError) as exc:
             return RedirectResponse(
-                f"/presets?edit={original}&msg={html.escape(str(exc))}&tone=err",
+                "/presets?" + urlencode({"edit": original, "msg": str(exc), "tone": "err"}),
                 status_code=303,
             )
 
@@ -289,7 +288,8 @@ def create_app(cfg: Config, db_path: str | Path = "conoha_port_gate.db") -> Fast
             return RedirectResponse("/presets?msg=削除しました", status_code=303)
         except SessionError as exc:
             return RedirectResponse(
-                f"/presets?msg={html.escape(str(exc))}&tone=err", status_code=303
+                "/presets?" + urlencode({"msg": str(exc), "tone": "err"}),
+                status_code=303,
             )
 
     @app.get("/sessions/{session_id}", response_class=HTMLResponse)

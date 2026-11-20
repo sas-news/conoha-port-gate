@@ -195,8 +195,11 @@ def _page(
     meta_refresh = (
         f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
     )
+    # message_tone can arrive from a query parameter; whitelist it so it can
+    # never inject attributes into the page.
+    tone = message_tone if message_tone in ("ok", "err") else "ok"
     msg = (
-        f"<div class='msg {message_tone}'>{esc(message)}</div>" if message else ""
+        f"<div class='msg {tone}'>{esc(message)}</div>" if message else ""
     )
     nav = "".join(
         f"<a href='{href}' class='{ 'active' if key == active else '' }'>{label}</a>"
