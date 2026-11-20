@@ -26,14 +26,23 @@ def render_server_toml(cfg: Config, profile: Profile) -> str:
         f"default_token = {_toml_string(cfg.rathole.token)}",
         "heartbeat_interval = 30",
         "",
-        "[server.transport]",
-        'type = "noise"',
-        "",
-        "[server.transport.noise]",
-        'pattern = "Noise_NK_25519_ChaChaPoly_BLAKE2s"',
-        f"local_private_key = {_toml_string(cfg.rathole.noise_private_key)}" if cfg.rathole.noise_private_key else "",
-        "",
     ]
+    # Keep the transport symmetric with render_client_toml: Noise keys are
+    # optional, and an unset key must fall back to plain tcp on BOTH sides.
+    if cfg.rathole.noise_private_key:
+        lines.extend(
+            [
+                "[server.transport]",
+                'type = "noise"',
+                "",
+                "[server.transport.noise]",
+                'pattern = "Noise_NK_25519_ChaChaPoly_BLAKE2s"',
+                f"local_private_key = {_toml_string(cfg.rathole.noise_private_key)}",
+                "",
+            ]
+        )
+    else:
+        lines.extend(["[server.transport]", 'type = "tcp"', ""])
     for service in profile.services:
         lines.append(f"[server.services.{service.name}]")
         lines.append(f'bind_addr = "0.0.0.0:{service.port}"')
