@@ -150,12 +150,12 @@ Tailscale なら `https://<machine>.<tailnet>.ts.net:8445/`、Cloudflare Tunnel 
 
 ### サブドメインよりポートが本質
 
-`mc.sasnews.dev` も `palworld.sasnews.dev` も、DNS 上は同じ VPS の IP を指す別名にすぎない。実際の振り分けは **公開ポート** で行う。
+`mc.example.com` も `palworld.example.com` も、DNS 上は同じ VPS の IP を指す別名にすぎない。実際の振り分けは **公開ポート** で行う。
 
-- 共通の入口: `server.sasnews.dev:<port>`
+- 共通の入口: `server.example.com:<port>`
 - `mc` / `palworld` などは **任意の別名**。CNAME を足しても IP は同じ
-- Minecraft のように SRV が使えるプロトコルだけ、`_minecraft._tcp.palworld` → `server.sasnews.dev:25565` のような SRV でポートを隠せる
-- それ以外は `server.sasnews.dev:8211` のようにポート指定で十分
+- Minecraft のように SRV が使えるプロトコルだけ、`_minecraft._tcp.palworld` → `server.example.com:25565` のような SRV でポートを隠せる
+- それ以外は `server.example.com:8211` のようにポート指定で十分
 
 つまり「サブドメインごとの区分け」は本質ではなく、**1 セッション = 1 VPS + 複数ポート**。プロファイルは設定プリセットにすぎない。
 
@@ -280,13 +280,13 @@ curl -sS -X POST http://127.0.0.1:8787/api/sessions \
 - 設定ファイルの場所: `--config`、`CONOHA_PORT_GATE_CONFIG`、`./config.yaml`、`~/.config/conoha-port-gate/config.yaml`、`/etc/conoha-port-gate/config.yaml` の順
 - `profiles.*.services[].public`: `0.0.0.0/0` を開ける場合に必須
 
-## `server.sasnews.dev` の動き
+## `server.example.com` の動き
 
-`server.sasnews.dev` は **セッション中だけ VPS の IPv4 を返す A レコード**（TTL 60）。待機中は `192.0.2.1` に戻す。
+`server.example.com` は **セッション中だけ VPS の IPv4 を返す A レコード**（TTL 60）。待機中は `192.0.2.1` に戻す。
 
 - セッション中: `server` / `mc` などが VPS の IP を返す
 - セッション終了後: `192.0.2.1` を返す（接続不可）
-- `mc.sasnews.dev` は `server` への CNAME。Minecraft は SRV で 25565 を省略できる
+- `mc.example.com` は `server` への CNAME。Minecraft は SRV で 25565 を省略できる
 
 つまり「常に何かが動いている」のではなく、**開いている間だけ名前が現在の VPS を指す**。
 
