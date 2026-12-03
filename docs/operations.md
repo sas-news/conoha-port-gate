@@ -188,7 +188,28 @@ cpg config-check
 cpg serve
 ```
 
-`http://127.0.0.1:8787/` で管理ページ。常駐させる場合:
+`http://127.0.0.1:8787/` で管理ページ。
+
+**ユーザー権限しかない場合は systemd が使えないので、supervisor スクリプトで常駐させる。**
+
+```bash
+mkdir -p ~/.local/state/conoha-port-gate
+cat > ~/.local/state/conoha-port-gate/supervise.sh <<'SH'
+#!/bin/sh
+while true; do
+  "$HOME/.local/bin/conoha-port-gate" serve \
+    --db "$HOME/.local/share/conoha-port-gate/portgate.db" \
+    >> "$HOME/.local/share/conoha-port-gate/serve.log" 2>&1
+  sleep 5
+done
+SH
+chmod +x ~/.local/state/conoha-port-gate/supervise.sh
+nohup ~/.local/state/conoha-port-gate/supervise.sh >/dev/null 2>&1 &
+```
+
+`cpg` は `~/.config/conoha-port-gate/env` を自動で読むので、supervisor 経由でも環境変数の再読み込みは不要。
+
+root 権限があり systemd を使う場合:
 
 ```bash
 sudo useradd --system --home /opt/conoha-port-gate --shell /usr/sbin/nologin conohagate

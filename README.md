@@ -127,6 +127,13 @@ tailscale serve status
 
 `https://<machine>.<tailnet>.ts.net:8445/` で開ける（tailnet 内のみ）。Cloudflare Tunnel を使う場合は `admin.example.com` に向け、Access を設定する（[deploy/cloudflared.yml.example](deploy/cloudflared.yml.example)）。
 
+## 常駐
+
+`cpg serve` は制御プロセス。落ちると `up`/`down` ができなくなるので常駐させる。
+
+- root 権限あり: `deploy/conoha-port-gate.service` を systemd に入れる
+- ユーザー権限のみ: `supervisor` スクリプトで再起動ループを回す（[docs/operations.md](docs/operations.md) の 4.5）
+
 ## 管理ページ
 
 Tailscale なら `https://<machine>.<tailnet>.ts.net:8445/`、Cloudflare Tunnel なら `admin.example.com`。
